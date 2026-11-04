@@ -9,6 +9,7 @@
     <Compile Include="Storage.fs" />
     <Compile Include="Beers.fs" />
     <Compile Include="Tasters.fs" />
+    <Compile Include="ScoringState.fs" />
     <Compile Include="BeerTaste.fs" />
     <Compile Include="Users.fs" />
     <Compile Include="Sessions.fs" />
