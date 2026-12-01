@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-BeerTaste is an F# (.NET 10) system for running beer tasting events: beers, tasters and scores are entered (today via Excel + a console app), stored in Azure Table Storage, and analysed statistically (best beers, most controversial, deviant/similar tasters, correlation with ABV, price per ABV and taster age). Results are presented by an Oxpecker web app deployed to Azure (`beertaste.azurewebsites.net`).
+BeerTaste is an F# (.NET 11) system for running beer tasting events: beers, tasters and scores are entered (today via Excel + a console app), stored in Azure Table Storage, and analysed statistically (best beers, most controversial, deviant/similar tasters, correlation with ABV, price per ABV and taster age). Results are presented by an Oxpecker web app deployed to Azure (`beertaste.azurewebsites.net`).
 
 Direction of travel (see `PLAN.md`): the app is evolving into a web-only, Kahoot-style interactive tasting platform with Firebase login; the Console project is expected to be removed eventually. Server-side auth (users, sessions) is already in place. Larger changes are planned with OpenSpec (`openspec/`, skills in `.claude/skills/openspec-*`).
 
@@ -98,4 +98,4 @@ Read from user secrets (ID `beertaste-5f8f1d6d-b9a5-4e4a-b0d0-3c3c52e6c6c2`, sha
 - Fantomas-enforced style from `.editorconfig`: Stroustrup brackets, 120-char lines, **CRLF line endings** for all text files.
 - Prefer `Option` over nulls (`Option.ofObj` at .NET boundaries), DUs for state, records for domain data, `|>` pipelines, and `_.Property` lambda shorthand (e.g. `List.sortBy _.BeerId`).
 - PascalCase for types/modules/properties, camelCase for functions and values; use the domain terms BeerTaste, Taster, Score.
-- `.github/copilot-instructions.md` mirrors these rules for Copilot (it still says .NET 9; the projects target net10.0).
+- `.github/copilot-instructions.md` mirrors these rules for Copilot; keep the two in sync.
