@@ -24,6 +24,10 @@
         <Compile Include="templates/TastersView.fs"/>
         <Compile Include="templates/ScoresView.fs"/>
         <Compile Include="templates/BeerTasteView.fs"/>
+        <Compile Include="templates/ScoringLayout.fs"/>
+        <Compile Include="templates/ScoringView.fs"/>
+        <Compile Include="templates/AdminView.fs"/>
+        <Compile Include="QrCode.fs"/>
         <Compile Include="FirebaseAuth.fs"/>
         <Compile Include="AuthMiddleware.fs"/>
         <Compile Include="FormHelpers.fs"/>
@@ -38,6 +42,7 @@
     <ItemGroup>
         <PackageReference Include="FirebaseAdmin" Version="3.7.0" />
         <PackageReference Include="Oxpecker" Version="2.1.1" />
+        <PackageReference Include="QRCoder" Version="1.6.0" />
         <PackageReference Update="FSharp.Core" Version="10.1.403" />
     </ItemGroup>
 

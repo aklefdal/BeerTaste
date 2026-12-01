@@ -20,9 +20,10 @@ open BeerTaste.Web.Localization
 
 type SecretsAnchor = class end
 
-/// Cache Azure Table Storage data per beerTasteGuid.
-/// Tasting event data is immutable during an event, so caching avoids redundant
-/// Azure round-trips when a user navigates between result pages.
+/// Cache Azure Table Storage data per beerTasteGuid, to avoid redundant Azure round-trips when a
+/// user navigates between result pages. Data is NOT immutable while an event is in progress: every
+/// web write (score, scoring state) must call Invalidate. The scoring page and admin dashboard read
+/// scores and state directly from storage. Invalidation is per process (single-instance assumption).
 type DataCache(storage: BeerTasteTableStorage, cache: IMemoryCache) =
     let ttl = TimeSpan.FromMinutes(10.0)
 
@@ -44,6 +45,17 @@ type DataCache(storage: BeerTasteTableStorage, cache: IMemoryCache) =
 
     member _.FetchBeerTaste(beerTasteGuid: string) =
         getOrCreate $"beertaste:{beerTasteGuid}" (fun () -> BeerTasteStorage.fetchBeerTaste storage beerTasteGuid)
+
+    /// Removes all cached data (beers, tasters, scores, event) for one event.
+    member _.Invalidate(beerTasteGuid: string) =
+        for prefix in
+            [
+                "beers"
+                "tasters"
+                "scores"
+                "beertaste"
+            ] do
+            cache.Remove($"{prefix}:{beerTasteGuid}")
 
 let notFound (s: string) : EndpointHandler = setStatusCode 404 >=> text s
 
@@ -69,6 +81,32 @@ let getFirebaseConfig (config: IConfiguration) : FirebaseConfig option =
             ProjectId = pid
         }
     | _ -> None
+
+/// Admin emails from `BeerTaste:AdminEmails`: either an array (AdminEmails:0, AdminEmails__0, ...) or a
+/// comma/semicolon separated string. Missing configuration means nobody is admin.
+let getAdminEmails (config: IConfiguration) : string list =
+    let section = config.GetSection("BeerTaste:AdminEmails")
+
+    let fromArray =
+        section.GetChildren()
+        |> Seq.choose (fun child -> Option.ofObj child.Value)
+        |> Seq.toList
+
+    let fromValue =
+        section.Value
+        |> Option.ofObj
+        |> Option.map (fun value ->
+            value.Split(
+                [| ','; ';' |],
+                StringSplitOptions.RemoveEmptyEntries
+                ||| StringSplitOptions.TrimEntries
+            )
+            |> List.ofArray)
+        |> Option.defaultValue []
+
+    fromArray @ fromValue
+    |> List.map _.Trim()
+    |> List.filter (String.IsNullOrWhiteSpace >> not)
 
 let homepage (firebaseConfig: FirebaseConfig option) : EndpointHandler =
     fun ctx ->
@@ -256,7 +294,20 @@ let postAuthSession: EndpointHandler =
                         verifiedToken.Name
                         |> Option.defaultValue (verifiedToken.Email |> Option.defaultValue "User")
 
-                    let! user = Users.getOrCreateUser storage.UsersTableClient AuthSchemeFirebase verifiedToken.Uid name
+                    // Only a verified email is trusted (it is what grants admin access)
+                    let verifiedEmail =
+                        if verifiedToken.EmailVerified then
+                            verifiedToken.Email
+                        else
+                            None
+
+                    let! user =
+                        Users.getOrCreateUser
+                            storage.UsersTableClient
+                            AuthSchemeFirebase
+                            verifiedToken.Uid
+                            name
+                            verifiedEmail
 
                     let sessionId = Guid.NewGuid()
                     let now = DateTimeOffset.UtcNow
@@ -267,6 +318,7 @@ let postAuthSession: EndpointHandler =
                         AccountId = verifiedToken.Uid
                         AuthScheme = AuthSchemeFirebase
                         Name = user.Name
+                        Email = verifiedEmail
                         LastActiveAt = now
                     }
 
@@ -292,10 +344,404 @@ let postAuthLogout: EndpointHandler =
             return! ctx.WriteJsonChunked({| success = true |})
         }
 
-let endpoints dc firebaseConfig = [
+// ---------------------------------------------------------------------------
+// Shared helpers for scoring and admin handlers
+// ---------------------------------------------------------------------------
+
+/// 303 See Other (Post/Redirect/Get).
+let seeOther (url: string) (ctx: HttpContext) : Task =
+    ctx.Response.StatusCode <- StatusCodes.Status303SeeOther
+    ctx.Response.Headers.Location <- url
+    Task.CompletedTask
+
+let wantsJson (ctx: HttpContext) =
+    ctx.Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase)
+
+/// Pages that contain secret taster tokens must not leak them via referrer, indexing or caches.
+let setNoLeakHeaders (ctx: HttpContext) =
+    ctx.Response.Headers["Referrer-Policy"] <- "no-referrer"
+    ctx.Response.Headers["X-Robots-Tag"] <- "noindex, nofollow"
+    ctx.Response.Headers.CacheControl <- "no-store"
+
+let formValue (form: IFormCollection) (key: string) : string = form[key].ToString()
+
+let tryParseInt (s: string) : int option =
+    match Int32.TryParse(s) with
+    | true, v -> Some v
+    | false, _ -> None
+
+let isGuid (s: string) = fst (Guid.TryParse(s))
+
+// ---------------------------------------------------------------------------
+// Taster scoring page: /score/{token}
+// ---------------------------------------------------------------------------
+
+let private tasterScores (storage: BeerTasteTableStorage) (beerTasteGuid: string) (tasterName: string) =
+    Scores.fetchScores storage beerTasteGuid
+    |> List.filter (fun s -> s.TasterName = tasterName)
+    |> List.choose (fun s -> s.ScoreValue |> Option.map (fun v -> s.BeerId, v))
+    |> Map.ofList
+
+let private invalidLink (ctx: HttpContext) : Task =
+    ctx.SetStatusCode StatusCodes.Status404NotFound
+    ctx.WriteHtmlView(ScoringView.invalidLinkView (getLanguage ctx))
+
+let scoringPage (dc: DataCache) (storage: BeerTasteTableStorage) (token: string) : EndpointHandler =
+    fun ctx ->
+        setNoLeakHeaders ctx
+        let language = getLanguage ctx
+
+        match TasterTokens.resolve storage token with
+        | None -> invalidLink ctx
+        | Some(beerTasteGuid, tasterName) ->
+            // State and scores are read directly from storage (they change during the event)
+            match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+            | None -> invalidLink ctx
+            | Some beerTaste ->
+                let beers = dc.FetchBeers beerTasteGuid |> List.sortBy _.Id
+                let scores = tasterScores storage beerTasteGuid tasterName
+
+                let requested =
+                    ctx.Request.Query["beer"].ToString()
+                    |> tryParseInt
+                    |> Option.filter (fun id -> beers |> List.exists (fun b -> b.Id = id))
+
+                let firstUnscored =
+                    beers
+                    |> List.tryFind (fun b -> not (scores.ContainsKey b.Id))
+                    |> Option.map _.Id
+
+                let current =
+                    requested
+                    |> Option.orElse firstUnscored
+                    |> Option.orElse (beers |> List.tryHead |> Option.map _.Id)
+
+                let model: ScoringView.ScoringModel = {
+                    Token = token
+                    EventName = beerTaste.ShortName
+                    TasterName = tasterName
+                    State = beerTaste.ScoringState
+                    Beers = beers
+                    Scores = scores
+                    CurrentBeerId = current
+                    Saved = ctx.Request.Query["saved"].ToString() = "1"
+                }
+
+                ctx.WriteHtmlView(ScoringView.view language (FormHelpers.antiforgeryInput ctx) model)
+
+let postScore (dc: DataCache) (storage: BeerTasteTableStorage) (token: string) : EndpointHandler =
+    fun ctx ->
+        task {
+            setNoLeakHeaders ctx
+            let language = getLanguage ctx
+            let t = getTranslations language
+            let json = wantsJson ctx
+
+            let fail (status: int) (message: string) : Task =
+                ctx.SetStatusCode status
+
+                if json then
+                    ctx.WriteJsonChunked({| error = message |})
+                else
+                    ctx.WriteHtmlView(ScoringView.errorView language (Some token) message)
+
+            // The token is the only identification: event and taster are never taken from the client
+            match TasterTokens.resolve storage token with
+            | None ->
+                if json then
+                    return! fail StatusCodes.Status404NotFound t.LinkNotValid
+                else
+                    return! invalidLink ctx
+            | Some(beerTasteGuid, tasterName) ->
+                match! FormHelpers.validateAntiforgery ctx with
+                | Error _ -> return! fail StatusCodes.Status400BadRequest t.RequestRejected
+                | Ok() ->
+                    match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+                    | None -> return! invalidLink ctx
+                    | Some beerTaste when not (ScoreWrites.canWrite Actor.Taster beerTaste.ScoringState) ->
+                        // Nothing is stored. Without JS, the page itself explains that scoring is not open.
+                        let message =
+                            match beerTaste.ScoringState with
+                            | Closed -> t.ScoringFinished
+                            | _ -> t.ScoringNotStarted
+
+                        if json then
+                            return! fail StatusCodes.Status409Conflict message
+                        else
+                            return! seeOther $"/score/{token}" ctx
+                    | Some _ ->
+                        let! form = ctx.Request.ReadFormAsync()
+                        let beers = dc.FetchBeers beerTasteGuid
+
+                        let beerId =
+                            formValue form "beerId"
+                            |> tryParseInt
+                            |> Option.filter (fun id -> beers |> List.exists (fun b -> b.Id = id))
+
+                        // Tasters always submit a value: clearing is an admin-only action
+                        let value =
+                            match Scores.parseValue (formValue form "value") with
+                            | Ok(Some v) -> Some v
+                            | _ -> None
+
+                        match beerId, value with
+                        | None, _ -> return! fail StatusCodes.Status400BadRequest t.UnknownBeerOrTaster
+                        | _, None -> return! fail StatusCodes.Status400BadRequest t.InvalidScore
+                        | Some id, Some v ->
+                            let score = {
+                                BeerId = id
+                                TasterName = tasterName
+                                ScoreValue = Some v
+                            }
+
+                            match! Scores.upsertScore storage beerTasteGuid score with
+                            | Error _ -> return! fail StatusCodes.Status400BadRequest t.InvalidScore
+                            | Ok() ->
+                                dc.Invalidate beerTasteGuid
+
+                                if json then
+                                    let scored = (tasterScores storage beerTasteGuid tasterName).Count
+
+                                    return!
+                                        ctx.WriteJsonChunked(
+                                            {|
+                                                beerId = id
+                                                value = v
+                                                message = t.SavedScore v
+                                                scoredText = t.ScoredCount scored beers.Length
+                                            |}
+                                        )
+                                else
+                                    return! seeOther $"/score/{token}?beer={id}&saved=1" ctx
+        }
+        :> Task
+
+// ---------------------------------------------------------------------------
+// Admin dashboard: /{guid}/admin
+// ---------------------------------------------------------------------------
+
+/// Runs the handler only for a logged-in admin. Not logged in -> 401 login prompt, not admin -> 403.
+let requireAdmin
+    (adminEmails: string list)
+    (firebaseConfig: FirebaseConfig option)
+    (beerTasteGuid: string)
+    (handler: User -> EndpointHandler)
+    : EndpointHandler =
+    fun ctx ->
+        setNoLeakHeaders ctx
+        let language = getLanguage ctx
+
+        if not (isGuid beerTasteGuid) then
+            notFound (getTranslations language).PageNotFound ctx
+        else
+            match getCurrentUser ctx with
+            | None ->
+                ctx.SetStatusCode StatusCodes.Status401Unauthorized
+                ctx.WriteHtmlView(AdminView.loginRequiredView beerTasteGuid language firebaseConfig)
+            | Some user when not (Users.isAdmin adminEmails user) ->
+                ctx.SetStatusCode StatusCodes.Status403Forbidden
+                ctx.WriteHtmlView(AdminView.forbiddenView beerTasteGuid language firebaseConfig)
+            | Some user -> handler user ctx
+
+let private noticeText (t: Translations) (code: string) : string option =
+    match code with
+    | "missingbeers" -> Some t.MissingBeers
+    | "missingtasters" -> Some t.MissingTasters
+    | "invalidtransition" -> Some t.InvalidTransition
+    | "invalidscore" -> Some t.InvalidScore
+    | "locked" -> Some t.ScoresLockedInSetup
+    | "unknown" -> Some t.UnknownBeerOrTaster
+    | _ -> None
+
+let private adminMessage
+    (ctx: HttpContext)
+    (firebaseConfig: FirebaseConfig option)
+    (beerTasteGuid: string)
+    (status: int)
+    (message: string)
+    : Task =
+    ctx.SetStatusCode status
+    ctx.WriteHtmlView(AdminView.messageView beerTasteGuid (getLanguage ctx) firebaseConfig message)
+
+/// Renders the dashboard from fresh storage data (no cache).
+let private renderAdmin
+    (ctx: HttpContext)
+    (storage: BeerTasteTableStorage)
+    (firebaseConfig: FirebaseConfig option)
+    (beerTaste: BeerTaste)
+    (notice: string option)
+    (confirmFinishMissing: int option)
+    : Task =
+    let language = getLanguage ctx
+    let guid = beerTaste.BeerTasteGuid
+
+    let model: AdminView.AdminModel = {
+        BeerTaste = beerTaste
+        Beers = Beers.fetchBeers storage guid
+        Tasters = Tasters.fetchTasters storage guid
+        Scores = Scores.fetchScores storage guid
+        BaseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}"
+        Notice = notice
+        ConfirmFinishMissing = confirmFinishMissing
+        QrSvg = QrCode.svg
+    }
+
+    ctx.WriteHtmlView(AdminView.view language firebaseConfig (fun () -> FormHelpers.antiforgeryInput ctx) model)
+
+let adminPage
+    (storage: BeerTasteTableStorage)
+    (firebaseConfig: FirebaseConfig option)
+    (adminEmails: string list)
+    (beerTasteGuid: string)
+    : EndpointHandler =
+    requireAdmin adminEmails firebaseConfig beerTasteGuid (fun _ ctx ->
+        let t = getTranslations (getLanguage ctx)
+
+        match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+        | None -> adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
+        | Some beerTaste ->
+            let notice =
+                ctx.Request.Query["notice"].ToString()
+                |> noticeText t
+
+            renderAdmin ctx storage firebaseConfig beerTaste notice None)
+
+/// Common start of admin POSTs: admin check, anti-forgery and event lookup.
+let private adminPost
+    (storage: BeerTasteTableStorage)
+    (firebaseConfig: FirebaseConfig option)
+    (adminEmails: string list)
+    (beerTasteGuid: string)
+    (handler: BeerTaste -> IFormCollection -> HttpContext -> Task)
+    : EndpointHandler =
+    requireAdmin adminEmails firebaseConfig beerTasteGuid (fun _ ctx ->
+        task {
+            let t = getTranslations (getLanguage ctx)
+
+            match! FormHelpers.validateAntiforgery ctx with
+            | Error _ ->
+                return! adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status400BadRequest t.RequestRejected
+            | Ok() ->
+                match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+                | None ->
+                    return! adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
+                | Some beerTaste ->
+                    let! form = ctx.Request.ReadFormAsync()
+                    return! handler beerTaste form ctx
+        }
+        :> Task)
+
+let postAdminState
+    (dc: DataCache)
+    (storage: BeerTasteTableStorage)
+    (firebaseConfig: FirebaseConfig option)
+    (adminEmails: string list)
+    (beerTasteGuid: string)
+    : EndpointHandler =
+    adminPost storage firebaseConfig adminEmails beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let adminUrl = $"/{beerTasteGuid}/admin"
+
+            let withNotice code =
+                seeOther $"{adminUrl}?notice={code}" ctx
+
+            let changeState (state: ScoringState) =
+                BeerTasteStorage.setScoringState storage beerTaste state
+                dc.Invalidate beerTasteGuid
+                seeOther adminUrl ctx
+
+            let command =
+                match formValue form "command" with
+                | "open" -> Some Open
+                | "finish" -> Some Finish
+                | "reopen" -> Some Reopen
+                | _ -> None
+
+            match
+                command
+                |> Option.map (fun c -> c, ScoringState.transition beerTaste.ScoringState c)
+            with
+            | None
+            | Some(_, Error _) -> return! withNotice "invalidtransition"
+            | Some(Open, Ok newState) ->
+                let beers = Beers.fetchBeers storage beerTasteGuid
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
+
+                if beers.IsEmpty then
+                    return! withNotice "missingbeers"
+                elif tasters.IsEmpty then
+                    return! withNotice "missingtasters"
+                else
+                    do! Scores.ensureMatrix storage beerTasteGuid beers tasters
+                    return! changeState newState
+            | Some(Finish, Ok newState) ->
+                let missing =
+                    AdminView.missingCount
+                        (Beers.fetchBeers storage beerTasteGuid)
+                        (Tasters.fetchTasters storage beerTasteGuid)
+                        (Scores.fetchScores storage beerTasteGuid)
+
+                if missing > 0 && formValue form "confirm" <> "yes" then
+                    return! renderAdmin ctx storage firebaseConfig beerTaste None (Some missing)
+                else
+                    return! changeState newState
+            | Some(_, Ok newState) -> return! changeState newState
+        })
+
+let postAdminScore
+    (dc: DataCache)
+    (storage: BeerTasteTableStorage)
+    (firebaseConfig: FirebaseConfig option)
+    (adminEmails: string list)
+    (beerTasteGuid: string)
+    : EndpointHandler =
+    adminPost storage firebaseConfig adminEmails beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let adminUrl = $"/{beerTasteGuid}/admin"
+
+            let withNotice code =
+                seeOther $"{adminUrl}?notice={code}" ctx
+
+            if not (ScoreWrites.canWrite Actor.Admin beerTaste.ScoringState) then
+                return! withNotice "locked"
+            else
+                let tasterName = formValue form "tasterName"
+
+                let beerId =
+                    formValue form "beerId"
+                    |> tryParseInt
+                    |> Option.filter (fun id ->
+                        Beers.fetchBeers storage beerTasteGuid
+                        |> List.exists (fun b -> b.Id = id))
+
+                let tasterExists =
+                    Tasters.fetchTasters storage beerTasteGuid
+                    |> List.exists (fun t -> t.Name = tasterName)
+
+                match beerId, tasterExists, Scores.parseValue (formValue form "value") with
+                | None, _, _
+                | _, false, _ -> return! withNotice "unknown"
+                | _, _, Error _ -> return! withNotice "invalidscore"
+                | Some id, true, Ok value ->
+                    let score = {
+                        BeerId = id
+                        TasterName = tasterName
+                        ScoreValue = value
+                    }
+
+                    match! Scores.upsertScore storage beerTasteGuid score with
+                    | Error _ -> return! withNotice "invalidscore"
+                    | Ok() ->
+                        dc.Invalidate beerTasteGuid
+                        return! seeOther $"{adminUrl}#beer-{id}" ctx
+        })
+
+let endpoints dc storage firebaseConfig adminEmails = [
     GET [
         route "/" <| homepage firebaseConfig
         route "/auth/me" getAuthMe
+        routef "/score/{%s}" (scoringPage dc storage)
+        routef "/{%s}/admin" (adminPage storage firebaseConfig adminEmails)
         routef "/{%s}/results" (resultsIndex firebaseConfig)
         routef "/{%s}/results/bestbeers" (bestBeers dc firebaseConfig)
         routef "/{%s}/results/controversial" (controversial dc firebaseConfig)
@@ -312,6 +758,9 @@ let endpoints dc firebaseConfig = [
     POST [
         route "/auth/session" postAuthSession
         route "/auth/logout" postAuthLogout
+        routef "/score/{%s}" (postScore dc storage)
+        routef "/{%s}/admin/state" (postAdminState dc storage firebaseConfig adminEmails)
+        routef "/{%s}/admin/score" (postAdminScore dc storage firebaseConfig adminEmails)
     ]
 ]
 
@@ -353,7 +802,7 @@ let errorHandler (ctx: HttpContext) (next: RequestDelegate) : Task =
             return! ctx.WriteHtmlView(errorView 500 (string ex) language)
     }
 
-let configureApp (appBuilder: WebApplication) (dc: DataCache) firebaseConfig =
+let configureApp (appBuilder: WebApplication) (dc: DataCache) storage firebaseConfig adminEmails =
     appBuilder
         .Use(errorHandler)
         .UseResponseCompression()
@@ -361,7 +810,7 @@ let configureApp (appBuilder: WebApplication) (dc: DataCache) firebaseConfig =
         .Use(Func<HttpContext, RequestDelegate, Task>(fun ctx next -> sessionAuthMiddleware next ctx))
         .UseRouting()
         .UseAntiforgery()
-        .UseOxpecker(endpoints dc firebaseConfig)
+        .UseOxpecker(endpoints dc storage firebaseConfig adminEmails)
     |> ignore
 
 [<EntryPoint>]
@@ -402,6 +851,11 @@ let main args =
         let cache = app.Services.GetRequiredService<IMemoryCache>()
         let dc = DataCache(storage, cache)
         let firebaseConfig = getFirebaseConfig config
-        configureApp app dc firebaseConfig
+        let adminEmails = getAdminEmails config
+
+        if adminEmails.IsEmpty then
+            app.Logger.LogWarning("No 'BeerTaste:AdminEmails' configured: nobody can use the admin dashboard")
+
+        configureApp app dc storage firebaseConfig adminEmails
         app.Run()
         0

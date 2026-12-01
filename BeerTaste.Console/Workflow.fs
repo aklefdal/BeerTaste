@@ -6,33 +6,28 @@ open Spectre.Console
 open BeerTaste.Common
 open BeerTaste.Common.Beers
 open BeerTaste.Common.BeerTasteStorage
-open BeerTaste.Common.Tasters
-open BeerTaste.Common.Scores
 open BeerTaste.Console.Beers
 open BeerTaste.Console.Tasters
-open BeerTaste.Console.Scores
 open BeerTaste.Console.Configuration
 
-let createScoreSchema
-    (scoresTableClient: Azure.Data.Tables.TableClient)
-    (beerTasteGuid: string)
-    (fileName: string)
-    (beers: Beer list)
-    (tasters: Taster list)
-    =
-    match fileName |> getScoresSchemaState with
-    | DoesNotExist
-    | ExistsWithoutScores -> deleteAndCreateScoreSchema scoresTableClient beerTasteGuid fileName beers tasters
-    | ExistsAndComplete
-    | ExistsWithScores ->
-        AnsiConsole.MarkupLine("[yellow]Warning: The existing ScoreSchema worksheet contains scores![/]")
+/// The event's scoring state. A missing event is treated as locked (Closed) to be safe.
+let getScoringState (setup: ConsoleSetup) (beerTasteGuid: string) : ScoringState =
+    fetchBeerTaste setup.TableStorage beerTasteGuid
+    |> Option.map _.ScoringState
+    |> Option.defaultValue Closed
 
-        let confirm = AnsiConsole.Confirm("[red]Do you want to delete it and create a new one?[/]", false)
+/// Beers and tasters may only be pushed while the event is in Setup.
+let isLocked (setup: ConsoleSetup) (beerTasteGuid: string) : bool =
+    getScoringState setup beerTasteGuid <> Setup
 
-        if not confirm then
-            AnsiConsole.MarkupLine("[yellow]ScoreSchema creation cancelled. Keeping existing worksheet.[/]")
-        else
-            deleteAndCreateScoreSchema scoresTableClient beerTasteGuid fileName beers tasters
+let printLocked (what: string) (setup: ConsoleSetup) (beerTasteGuid: string) =
+    let state =
+        getScoringState setup beerTasteGuid
+        |> ScoringState.toString
+
+    AnsiConsole.MarkupLine(
+        $"[yellow]{what} are locked because scoring has opened (state: {state}). Nothing was written to Azure Table Storage.[/]"
+    )
 
 // Prompt user if they are done editing beers
 let promptDoneEditingBeers () : bool =
@@ -43,8 +38,11 @@ let verifyBeers (setup: ConsoleSetup) (beerTasteGuid: string) : Beer list option
         let beers = readBeers setup.ExcelFilePath
         AnsiConsole.MarkupLine($"[green]Found {beers.Length} beer(s) in the Excel file.[/]")
 
+        if isLocked setup beerTasteGuid then
+            printLocked "Beers" setup beerTasteGuid
+            Some beers
         // Only ask if the user is done editing when there are 2 or more beers
-        if beers.Length <= 1 then
+        elif beers.Length <= 1 then
             AnsiConsole.MarkupLine("[yellow]Please continue editing the beers in the Excel file.[/]")
             None
         elif promptDoneEditingBeers () then
@@ -117,36 +115,40 @@ let setupBeerTaste (setup: ConsoleSetup) : string =
 let promptDoneEditingTasters () : bool =
     AnsiConsole.Confirm("[yellow]Are you done editing the tasters?[/]", false)
 
-let verifyTasters (setup: ConsoleSetup) (beerTasteGuid: string) (beers: Beer list) : Taster list option =
+let adminUrl (setup: ConsoleSetup) (beerTasteGuid: string) =
+    $"{setup.ResultsBaseUrl}/{beerTasteGuid}/admin"
+
+let verifyTasters (setup: ConsoleSetup) (beerTasteGuid: string) : Taster list option =
     try
         let tasters = readTasters setup.ExcelFilePath
         AnsiConsole.MarkupLine($"[green]Found {tasters.Length} taster(s) in the Excel file.[/]")
 
+        if isLocked setup beerTasteGuid then
+            printLocked "Tasters" setup beerTasteGuid
+            Some tasters
         // Only ask if the user is done editing when there are 2 or more tasters
-        if tasters.Length <= 1 then
+        elif tasters.Length <= 1 then
             AnsiConsole.MarkupLine("[yellow]Please continue editing the tasters in the Excel file.[/]")
             None
         elif promptDoneEditingTasters () then
             try
                 AnsiConsole.MarkupLine("[cyan]Saving tasters to Azure Table Storage...[/]")
 
-                (deleteTastersForPartitionKey setup.TableStorage.TastersTableClient beerTasteGuid)
-                    .GetAwaiter()
-                    .GetResult()
+                // Keeps the scoring tokens (personal links) of tasters whose name is unchanged
+                let saved =
+                    (BeerTaste.Common.Tasters.replaceTasters setup.TableStorage beerTasteGuid tasters)
+                        .GetAwaiter()
+                        .GetResult()
 
-                (addTasters setup.TableStorage.TastersTableClient beerTasteGuid tasters).GetAwaiter().GetResult()
+                AnsiConsole.MarkupLine($"[green]Successfully saved {saved.Length} taster(s) to Azure Table Storage.[/]")
 
                 AnsiConsole.MarkupLine(
-                    $"[green]Successfully saved {tasters.Length} taster(s) to Azure Table Storage.[/]"
+                    $"[cyan]Open scoring and hand out taster links from the admin dashboard: {adminUrl setup beerTasteGuid}[/]"
                 )
 
-                AnsiConsole.MarkupLine("[cyan]Creating ScoreSchema worksheet...[/]")
-                createScoreSchema setup.TableStorage.ScoresTableClient beerTasteGuid setup.ExcelFilePath beers tasters
-                AnsiConsole.MarkupLine("[green]ScoreSchema worksheet created successfully![/]")
-
-                Some tasters
+                Some saved
             with ex ->
-                AnsiConsole.MarkupLine($"[red]Warning: Could not save scores to Azure Table Storage: {ex.Message}[/]")
+                AnsiConsole.MarkupLine($"[red]Warning: Could not save tasters to Azure Table Storage: {ex.Message}[/]")
                 None
         else
             Some tasters
@@ -154,24 +156,19 @@ let verifyTasters (setup: ConsoleSetup) (beerTasteGuid: string) (beers: Beer lis
         AnsiConsole.MarkupLine($"[red]Warning: Could not read tasters from Excel file: {ex.Message}[/]")
         None
 
+/// Scores are entered on the web. The Console only reads them (never writes or deletes them).
+let fetchScoresFromAzure (setup: ConsoleSetup) (beerTasteGuid: string) : Score list option =
+    let scores = Scores.fetchScores setup.TableStorage beerTasteGuid
 
-let verifyScores (setup: ConsoleSetup) (beerTasteGuid: string) =
-    try
-        let scores = readScores setup.ExcelFilePath
+    if scores.IsEmpty then
+        AnsiConsole.MarkupLine(
+            $"[yellow]No scores yet. Open scoring from the admin dashboard: {adminUrl setup beerTasteGuid}[/]"
+        )
 
-        if scores.Length > 0 then
-            AnsiConsole.MarkupLine("[cyan]Saving scores to Azure Table Storage...[/]")
-            (deleteScoresForBeerTaste setup.TableStorage.ScoresTableClient beerTasteGuid).GetAwaiter().GetResult()
-            (addScores setup.TableStorage.ScoresTableClient beerTasteGuid scores).GetAwaiter().GetResult()
-
-            AnsiConsole.MarkupLine($"[green]Successfully saved {scores.Length} score(s) to Azure Table Storage.[/]")
-            Some scores
-        else
-            None
-
-    with ex ->
-        AnsiConsole.MarkupLine($"[red]Warning: Could not read tasters from Excel file: {ex.Message}[/]")
         None
+    else
+        AnsiConsole.MarkupLine($"[green]Found {scores.Length} score entries in Azure Table Storage.[/]")
+        Some scores
 
 let sendEmailsToTasters (setup: ConsoleSetup) (beerTasteGuid: string) (tasters: Taster list) =
     match setup.EmailConfig with

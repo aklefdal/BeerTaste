@@ -77,6 +77,63 @@ type Translations = {
     // Authentication
     Login: string
     Logout: string
+
+    // Taster scoring page
+    ScoringPageTitle: string
+    Greeting: string -> string
+    YourScore: string
+    NotScoredYet: string
+    SavedScore: int -> string
+    ScoreButtonLabel: int -> int -> string
+    Previous: string
+    Next: string
+    AllBeers: string
+    ScoredCount: int -> int -> string
+    Scored: string
+    NotScored: string
+    ScoringNotStarted: string
+    ScoringNotStartedHelp: string
+    Reload: string
+    ScoringFinished: string
+    YourScores: string
+    LinkNotValid: string
+    LinkNotValidHelp: string
+    ScoreNotSaved: string
+    TryAgain: string
+
+    // Admin dashboard
+    Admin: string
+    ScoringStateLabel: string
+    StateSetup: string
+    StateScoring: string
+    StateClosed: string
+    OpenScoring: string
+    FinishScoring: string
+    ReopenScoring: string
+    ConfirmFinish: int -> string
+    ConfirmFinishButton: string
+    Cancel: string
+    MissingBeers: string
+    MissingTasters: string
+    InvalidTransition: string
+    InvalidScore: string
+    ScoresLockedInSetup: string
+    UnknownBeerOrTaster: string
+    Missing: string
+    Save: string
+    ScoreFor: string -> int -> string
+    TasterLinks: string
+    CopyLink: string
+    Copied: string
+    OpenAs: string -> string
+    ShowQrCode: string
+    NoLink: string
+    LoginRequired: string
+    LoginRequiredHelp: string
+    Forbidden: string
+    ForbiddenHelp: string
+    RequestRejected: string
+    EventNotFound: string
 }
 
 // English translations
@@ -148,6 +205,63 @@ let englishTranslations: Translations = {
     // Authentication
     Login = "Login"
     Logout = "Logout"
+
+    // Taster scoring page
+    ScoringPageTitle = "Score the beers"
+    Greeting = fun name -> $"Hi, {name}!"
+    YourScore = "Your score"
+    NotScoredYet = "Not scored yet"
+    SavedScore = fun value -> $"Saved: {value}"
+    ScoreButtonLabel = fun value beerId -> $"Score {value} for beer {beerId}"
+    Previous = "Previous"
+    Next = "Next"
+    AllBeers = "All beers"
+    ScoredCount = fun scored total -> $"{scored} of {total} scored"
+    Scored = "scored"
+    NotScored = "not scored"
+    ScoringNotStarted = "Scoring has not started yet."
+    ScoringNotStartedHelp = "Reload this page when the host says scoring is open."
+    Reload = "Reload"
+    ScoringFinished = "Scoring is finished. Thank you!"
+    YourScores = "Your scores"
+    LinkNotValid = "This link is not valid."
+    LinkNotValidHelp = "Ask the host for your personal scoring link."
+    ScoreNotSaved = "The score was not saved. Please try again."
+    TryAgain = "Try again"
+
+    // Admin dashboard
+    Admin = "Admin"
+    ScoringStateLabel = "Scoring state"
+    StateSetup = "Setup"
+    StateScoring = "Scoring open"
+    StateClosed = "Scoring finished"
+    OpenScoring = "Open scoring"
+    FinishScoring = "Finish scoring"
+    ReopenScoring = "Reopen scoring"
+    ConfirmFinish = fun missing -> $"{missing} scores are missing. Finish scoring anyway?"
+    ConfirmFinishButton = "Yes, finish scoring"
+    Cancel = "Cancel"
+    MissingBeers = "Cannot open scoring: the event has no beers."
+    MissingTasters = "Cannot open scoring: the event has no tasters."
+    InvalidTransition = "That change of scoring state is not allowed."
+    InvalidScore = "A score must be empty or between 1 and 10."
+    ScoresLockedInSetup = "Scores cannot be edited before scoring has opened."
+    UnknownBeerOrTaster = "Unknown beer or taster."
+    Missing = "Missing"
+    Save = "Save"
+    ScoreFor = fun taster beerId -> $"Score for {taster}, beer {beerId}"
+    TasterLinks = "Taster links"
+    CopyLink = "Copy link"
+    Copied = "Copied"
+    OpenAs = fun name -> $"Open as {name}"
+    ShowQrCode = "Show QR code"
+    NoLink = "No link (taster has no token)"
+    LoginRequired = "Log in to see the admin page."
+    LoginRequiredHelp = "Use the Login link at the top right, then reload this page."
+    Forbidden = "You do not have access to this page."
+    ForbiddenHelp = "If you have just been made admin, log out and in again."
+    RequestRejected = "The request could not be verified. Reload the page and try again."
+    EventNotFound = "Event not found"
 }
 
 // Norwegian translations
@@ -219,6 +333,63 @@ let norwegianTranslations: Translations = {
     // Authentication
     Login = "Logg inn"
     Logout = "Logg ut"
+
+    // Taster scoring page
+    ScoringPageTitle = "Gi poeng"
+    Greeting = fun name -> $"Hei, {name}!"
+    YourScore = "Dine poeng"
+    NotScoredYet = "Ikke gitt poeng ennå"
+    SavedScore = fun value -> $"Lagret: {value}"
+    ScoreButtonLabel = fun value beerId -> $"{value} poeng for øl {beerId}"
+    Previous = "Forrige"
+    Next = "Neste"
+    AllBeers = "Alle øl"
+    ScoredCount = fun scored total -> $"{scored} av {total} har fått poeng"
+    Scored = "har poeng"
+    NotScored = "mangler poeng"
+    ScoringNotStarted = "Poenggivingen har ikke startet ennå."
+    ScoringNotStartedHelp = "Last inn siden på nytt når verten sier at poenggivingen er åpnet."
+    Reload = "Last inn på nytt"
+    ScoringFinished = "Poenggivingen er avsluttet. Takk!"
+    YourScores = "Dine poeng"
+    LinkNotValid = "Denne lenken er ikke gyldig."
+    LinkNotValidHelp = "Be verten om din personlige lenke for poenggiving."
+    ScoreNotSaved = "Poengene ble ikke lagret. Prøv igjen."
+    TryAgain = "Prøv igjen"
+
+    // Admin dashboard
+    Admin = "Admin"
+    ScoringStateLabel = "Status for poenggiving"
+    StateSetup = "Oppsett"
+    StateScoring = "Poenggiving åpen"
+    StateClosed = "Poenggiving avsluttet"
+    OpenScoring = "Åpne poenggiving"
+    FinishScoring = "Avslutt poenggiving"
+    ReopenScoring = "Gjenåpne poenggiving"
+    ConfirmFinish = fun missing -> $"{missing} poeng mangler. Vil du likevel avslutte poenggivingen?"
+    ConfirmFinishButton = "Ja, avslutt poenggivingen"
+    Cancel = "Avbryt"
+    MissingBeers = "Kan ikke åpne poenggiving: arrangementet har ingen øl."
+    MissingTasters = "Kan ikke åpne poenggiving: arrangementet har ingen smakere."
+    InvalidTransition = "Den endringen av status er ikke tillatt."
+    InvalidScore = "Poeng må være tomme eller mellom 1 og 10."
+    ScoresLockedInSetup = "Poeng kan ikke endres før poenggivingen er åpnet."
+    UnknownBeerOrTaster = "Ukjent øl eller smaker."
+    Missing = "Mangler"
+    Save = "Lagre"
+    ScoreFor = fun taster beerId -> $"Poeng for {taster}, øl {beerId}"
+    TasterLinks = "Lenker til smakerne"
+    CopyLink = "Kopier lenke"
+    Copied = "Kopiert"
+    OpenAs = fun name -> $"Åpne som {name}"
+    ShowQrCode = "Vis QR-kode"
+    NoLink = "Ingen lenke (smakeren mangler token)"
+    LoginRequired = "Logg inn for å se administrasjonssiden."
+    LoginRequiredHelp = "Bruk Logg inn-lenken øverst til høyre, og last deretter inn siden på nytt."
+    Forbidden = "Du har ikke tilgang til denne siden."
+    ForbiddenHelp = "Hvis du nettopp har fått admintilgang, logg ut og inn igjen."
+    RequestRejected = "Forespørselen kunne ikke verifiseres. Last inn siden og prøv igjen."
+    EventNotFound = "Arrangementet ble ikke funnet"
 }
 
 // Get translations for a given language

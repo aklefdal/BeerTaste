@@ -11,6 +11,7 @@ let makeSession () = {
     AccountId = "firebase-uid-123"
     AuthScheme = "Firebase"
     Name = "Test User"
+    Email = None
     LastActiveAt = DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero)
 }
 
@@ -75,6 +76,24 @@ module EntityRoundTripTests =
         Assert.Equal(session.AuthScheme, roundTripped.AuthScheme)
         Assert.Equal(session.Name, roundTripped.Name)
         Assert.Equal(session.LastActiveAt, roundTripped.LastActiveAt)
+        Assert.Equal(None, roundTripped.Email)
+
+    [<Fact>]
+    let ``session with email survives entity round-trip`` () =
+        let session = {
+            makeSession () with
+                Email = Some "admin@example.com"
+        }
+
+        let roundTripped = session |> sessionToEntity |> entityToSession
+        Assert.Equal(session, roundTripped)
+
+    [<Fact>]
+    let ``legacy session entity without email has no email`` () =
+        let session = makeSession ()
+        let entity = sessionToEntity session
+        entity.Remove("Email") |> ignore
+        Assert.Equal(None, (entityToSession entity).Email)
 
     [<Fact>]
     let ``partition key uses session id`` () =

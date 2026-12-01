@@ -13,9 +13,9 @@ let workflow (args: string[]) =
     option {
         let! setup = args |> getConsoleSetup
         let beerTasteGuid = setupBeerTaste setup
-        let! beers = verifyBeers setup beerTasteGuid
-        let! tasters = verifyTasters setup beerTasteGuid beers
-        let! scores = verifyScores setup beerTasteGuid
+        let! _beers = verifyBeers setup beerTasteGuid
+        let! tasters = verifyTasters setup beerTasteGuid
+        let! scores = fetchScoresFromAzure setup beerTasteGuid
         showResults setup beerTasteGuid scores tasters
     }
 

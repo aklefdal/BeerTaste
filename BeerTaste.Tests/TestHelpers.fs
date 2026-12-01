@@ -24,4 +24,5 @@ let makeTaster name birthYear : Taster = {
     Name = name
     Email = None
     BirthYear = birthYear
+    Token = None
 }

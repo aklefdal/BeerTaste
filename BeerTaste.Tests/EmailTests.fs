@@ -90,6 +90,7 @@ module CreateBeerTasteResultsEmailTests =
         Name = name
         Email = Some email
         BirthYear = None
+        Token = None
     }
 
     [<Fact>]

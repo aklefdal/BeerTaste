@@ -9,6 +9,8 @@ type User = {
     AccountId: string
     UserId: Guid
     Name: string
+    /// Email address, only set when the identity provider reported it as verified.
+    Email: string option
 }
 
 module Users =
@@ -16,6 +18,7 @@ module Users =
         let entity = TableEntity(user.AuthenticationScheme, user.AccountId)
         entity.Add("UserId", user.UserId.ToString())
         entity.Add("Name", user.Name)
+        entity.Add("Email", user.Email |> Option.toObj)
         entity
 
     let entityToUser (entity: TableEntity) : User = {
@@ -23,7 +26,17 @@ module Users =
         AccountId = entity.RowKey
         UserId = entity.GetString("UserId") |> Guid.Parse
         Name = entity.GetString("Name")
+        Email = entity.GetString("Email") |> Option.ofObj
     }
+
+    /// A user is admin when their (verified) email is in the admin list, compared case-insensitively.
+    /// A user without email is never admin.
+    let isAdmin (adminEmails: string list) (user: User) : bool =
+        match user.Email with
+        | None -> false
+        | Some email ->
+            adminEmails
+            |> List.exists (fun admin -> String.Equals(admin.Trim(), email.Trim(), StringComparison.OrdinalIgnoreCase))
 
     let addUser (usersTable: TableClient) (user: User) : Task =
         task {
@@ -41,7 +54,13 @@ module Users =
                 return None
         }
 
-    let getOrCreateUser (usersTable: TableClient) (authScheme: string) (accountId: string) (name: string) : Task<User> =
+    let getOrCreateUser
+        (usersTable: TableClient)
+        (authScheme: string)
+        (accountId: string)
+        (name: string)
+        (email: string option)
+        : Task<User> =
         task {
             let! existing = fetchUser usersTable authScheme accountId
 
@@ -53,6 +72,7 @@ module Users =
                     AccountId = accountId
                     UserId = Guid.NewGuid()
                     Name = name
+                    Email = email
                 }
 
                 try

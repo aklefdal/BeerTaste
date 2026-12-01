@@ -10,6 +10,8 @@ type Session = {
     AccountId: string
     AuthScheme: string
     Name: string
+    /// Verified email of the user at login. None for unverified emails and sessions created before this field.
+    Email: string option
     LastActiveAt: DateTimeOffset
 }
 
@@ -36,6 +38,7 @@ module Sessions =
         entity.Add("AccountId", session.AccountId)
         entity.Add("AuthScheme", session.AuthScheme)
         entity.Add("Name", session.Name)
+        entity.Add("Email", session.Email |> Option.toObj)
         entity.Add("LastActiveAt", session.LastActiveAt.ToString("o")) // ISO 8601 format
         entity
 
@@ -45,6 +48,7 @@ module Sessions =
         AccountId = entity.GetString("AccountId")
         AuthScheme = entity.GetString("AuthScheme")
         Name = entity.GetString("Name")
+        Email = entity.GetString("Email") |> Option.ofObj
         LastActiveAt =
             DateTimeOffset.ParseExact(
                 entity.GetString("LastActiveAt"),
@@ -103,6 +107,7 @@ module Sessions =
                                 AccountId = session.AccountId
                                 AuthenticationScheme = session.AuthScheme
                                 Name = session.Name
+                                Email = session.Email
                             }
                             LastActiveUpdated = updateLastActive
                         }

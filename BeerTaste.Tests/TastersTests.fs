@@ -1,0 +1,173 @@
+module BeerTaste.Tests.TastersTests
+
+open System
+open Azure.Data.Tables
+open Xunit
+open BeerTaste.Common
+open BeerTaste.Tests.TestHelpers
+
+let withToken token (taster: Taster) = { taster with Token = Some token }
+
+/// Deterministic token generator for tests: "new-1", "new-2", ...
+let counter () =
+    let mutable n = 0
+
+    fun () ->
+        n <- n + 1
+        $"new-{n}"
+
+module EntityTests =
+    [<Fact>]
+    let ``taster with token survives entity round-trip`` () =
+        let taster = {
+            Name = "Ola"
+            Email = Some "ola@example.com"
+            BirthYear = Some 1970
+            Token = Some(TasterTokens.newToken ())
+        }
+
+        let roundTripped =
+            taster
+            |> Tasters.tasterToEntity (Guid.NewGuid().ToString())
+            |> Tasters.entityToTaster
+
+        Assert.Equal(taster, roundTripped)
+
+    [<Fact>]
+    let ``legacy taster entity without token has no token`` () =
+        let entity = TableEntity(Guid.NewGuid().ToString(), "Kari")
+        entity.Add("Email", "kari@example.com")
+        entity.Add("BirthYear", 1980)
+
+        let taster = Tasters.entityToTaster entity
+
+        Assert.Equal(None, taster.Token)
+        Assert.Equal("Kari", taster.Name)
+        Assert.Equal(Some 1980, taster.BirthYear)
+
+module TokenTests =
+    [<Fact>]
+    let ``new tokens are 32 hex chars and distinct`` () =
+        let tokens = List.init 1000 (fun _ -> TasterTokens.newToken ())
+
+        Assert.All(tokens, (fun t -> Assert.True(TasterTokens.isWellFormed t)))
+        Assert.Equal(1000, tokens |> List.distinct |> List.length)
+
+    [<Theory>]
+    [<InlineData("")>]
+    [<InlineData("abc")>]
+    [<InlineData("0123456789ABCDEF0123456789ABCDEF")>]
+    [<InlineData("0123456789abcdef0123456789abcdeg")>]
+    [<InlineData("0123456789abcdef0123456789abcdef0")>]
+    [<InlineData("' or PartitionKey ne '")>]
+    let ``malformed tokens are rejected`` (token: string) =
+        Assert.False(TasterTokens.isWellFormed token)
+
+    [<Fact>]
+    let ``null token is rejected`` () =
+        Assert.False(TasterTokens.isWellFormed null)
+
+module AssignTokensTests =
+    [<Fact>]
+    let ``unchanged name keeps its token`` () =
+        let existing = [
+            makeTaster "Ola" None |> withToken "ola-token"
+        ]
+
+        let incoming = [ makeTaster "Ola" (Some 1970) ]
+
+        let result = Tasters.assignTokens existing incoming (counter ())
+
+        Assert.Equal<Taster list>(
+            [
+                makeTaster "Ola" (Some 1970)
+                |> withToken "ola-token"
+            ],
+            result
+        )
+
+    [<Fact>]
+    let ``new name gets a new token`` () =
+        let existing = [
+            makeTaster "Ola" None |> withToken "ola-token"
+        ]
+
+        let incoming = [
+            makeTaster "Ola" None
+            makeTaster "Kari" None
+        ]
+
+        let result = Tasters.assignTokens existing incoming (counter ())
+
+        Assert.Equal<Taster list>(
+            [
+                makeTaster "Ola" None |> withToken "ola-token"
+                makeTaster "Kari" None |> withToken "new-1"
+            ],
+            result
+        )
+
+    [<Fact>]
+    let ``removed name is dropped`` () =
+        let existing = [
+            makeTaster "Ola" None |> withToken "ola-token"
+            makeTaster "Per" None |> withToken "per-token"
+        ]
+
+        let incoming = [ makeTaster "Ola" None ]
+
+        let result = Tasters.assignTokens existing incoming (counter ())
+
+        Assert.Equal<Taster list>(
+            [
+                makeTaster "Ola" None |> withToken "ola-token"
+            ],
+            result
+        )
+
+    [<Fact>]
+    let ``legacy taster without token gets one`` () =
+        let existing = [ makeTaster "Ola" None ]
+        let incoming = [ makeTaster "Ola" None ]
+
+        let result = Tasters.assignTokens existing incoming (counter ())
+
+        Assert.Equal<Taster list>(
+            [
+                makeTaster "Ola" None |> withToken "new-1"
+            ],
+            result
+        )
+
+    [<Fact>]
+    let ``all tasters get tokens when there are no existing tasters`` () =
+        let incoming = [
+            makeTaster "A" None
+            makeTaster "B" None
+            makeTaster "C" None
+        ]
+
+        let result = Tasters.assignTokens [] incoming (counter ())
+
+        Assert.Equal<string option list>(
+            [
+                Some "new-1"
+                Some "new-2"
+                Some "new-3"
+            ],
+            result |> List.map _.Token
+        )
+
+    [<Fact>]
+    let ``incoming token is ignored in favour of the stored one`` () =
+        let existing = [
+            makeTaster "Ola" None |> withToken "ola-token"
+        ]
+
+        let incoming = [
+            makeTaster "Ola" None |> withToken "forged"
+        ]
+
+        let result = Tasters.assignTokens existing incoming (counter ())
+
+        Assert.Equal(Some "ola-token", result.Head.Token)

@@ -53,25 +53,29 @@ All Azure Table Storage access goes through Common; Console and Web only do pres
 ### BeerTaste.Common
 
 - Files declare `namespace BeerTaste.Common` with a type at top level and a module of operations (e.g. `type User = ...` then `module Users = ...`).
-- `Storage.fs`: `BeerTasteTableStorage` creates the six tables: `beertaste`, `beers`, `tasters`, `scores`, `users`, `sessions`.
-- Key strategy: event (`beertaste`) row key is the short name and holds a GUID; beers/tasters/scores are partitioned by that BeerTaste GUID. Users: PartitionKey = auth scheme (`"Firebase"`), RowKey = account id. Sessions: keyed by session GUID, expire after 90 days, `LastActiveAt` updated at most hourly.
-- Entities use plain `TableEntity` with `xxxToEntity` / `entityToXxx` conversion functions. Bulk updates follow a delete-then-insert pattern.
-- `Scores.fs`: `ScoreValue: int option` (missing score = `None`); `Results.fs` converts to float only for statistics.
+- `Storage.fs`: `BeerTasteTableStorage` creates the seven tables: `beertaste`, `beers`, `tasters`, `tastertokens`, `scores`, `users`, `sessions`.
+- Key strategy: event (`beertaste`) row key is the short name and holds a GUID; beers/tasters/scores are partitioned by that BeerTaste GUID. Users: PartitionKey = auth scheme (`"Firebase"`), RowKey = account id. Sessions: keyed by session GUID, expire after 90 days, `LastActiveAt` updated at most hourly; they carry the user's email only when Firebase reported it verified. Taster tokens (`tastertokens`): PartitionKey = secret token (32 hex chars), RowKey = `""`, properties `BeerTasteGuid`, `TasterName`; the token is also stored on the taster entity.
+- Entities use plain `TableEntity` with `xxxToEntity` / `entityToXxx` conversion functions. Beers are replaced with delete-then-insert; tasters with `Tasters.replaceTasters` (keeps tokens of unchanged names); scores are only written one at a time (`Scores.upsertScore`) or filled in with empty rows (`Scores.ensureMatrix`).
+- `ScoringState.fs`: event lifecycle `Setup -> Scoring -> Closed` (reopen `Closed -> Scoring`) via the pure `ScoringState.transition`; `ScoreWrites.canWrite` (taster: `Scoring`; admin: `Scoring`/`Closed`). Events without a stored state are `Closed`.
+- `Scores.fs`: `ScoreValue: int option` (missing score = `None`, valid values 1–10); `Results.fs` converts to float only for statistics.
 - `Email.fs`: SMTP via MailKit (README's mention of SendGrid is outdated). Only admins receive emails (`isAdmin`).
 - Compilation order in the `.fsproj` matters (e.g. `Users.fs` before `Sessions.fs` before `Scores.fs`).
 
 ### BeerTaste.Console
 
-Event workflow for `<short-name>`, orchestrated in `Program.fs` with an `option { }` CE (FsToolkit.ErrorHandling), each step returning `Option`: load config (`Configuration.fs`) → create/look up event → read & verify Beers and Tasters sheets from the event's Excel file (copied from the `BeerTaste.xlsx` template into `BeerTaste:FilesFolder`, default `./BeerTastes`) → push to Azure → create/read `ScoreSchema` sheet (state DU `ScoresSchemaState`) → when scores are complete, open the results page in the browser and optionally email tasters.
+Event workflow for `<short-name>`, orchestrated in `Program.fs` with an `option { }` CE (FsToolkit.ErrorHandling), each step returning `Option`: load config (`Configuration.fs`) → create/look up event → read & verify Beers and Tasters sheets from the event's Excel file (copied from the `BeerTaste.xlsx` template into `BeerTaste:FilesFolder`, default `./BeerTastes`) → push to Azure (only while the event is in `Setup`; otherwise the push is skipped with a "locked" message) → read scores from Azure → when scores are complete, open the results page in the browser and optionally email tasters.
 
+- Scores are owned by the web (taster scoring page + admin dashboard). The Console never creates, reads, writes or deletes scores in Excel or Azure (it only reads them from Azure for the results step).
 - EPPlus license: `ExcelPackage.License.SetNonCommercialPersonal("Alf Kåre Lefdal")` in `Program.fs`.
-- Excel numbers use Norwegian format (comma decimal) — use `norwegianToFloat`; in scores `-` means 0.
-- Excel sheets: `Beers` (A–I: Id, Name, BeerType, Origin, Producer, ABV, Volume, Price, Packaging), `Tasters` (A–C: Name, Email, BirthYear), generated `TastersSchema` (printable beer list) and `ScoreSchema` (beer × taster matrix filled in by the admin).
+- Excel numbers use Norwegian format (comma decimal) — use `norwegianToFloat`.
+- Excel sheets: `Beers` (A–I: Id, Name, BeerType, Origin, Producer, ABV, Volume, Price, Packaging), `Tasters` (A–C: Name, Email, BirthYear) and generated `TastersSchema` (printable beer list). There is no `ScoreSchema` sheet anymore.
 
 ### BeerTaste.Web
 
-- `Program.fs` contains everything wiring-related: `DataCache` (wraps storage with `IMemoryCache`, 10-min TTL per `beerTasteGuid` — event data is treated as immutable), endpoint handlers, routes, middleware pipeline and DI.
-- Routes: `/` homepage, `/{guid}` event details, `/{guid}/beers|tasters|scores`, `/{guid}/results` hub plus `/{guid}/results/{bestbeers|controversial|deviant|similar|strongbeers|cheapalcohol|oldmanbeers}`; auth endpoints `GET /auth/me`, `POST /auth/session`, `POST /auth/logout`.
+- `Program.fs` contains everything wiring-related: `DataCache` (wraps storage with `IMemoryCache`, 10-min TTL per `beerTasteGuid`; every web write must call `dc.Invalidate guid`, and the scoring page/admin dashboard read scores and state directly from storage), endpoint handlers, routes, middleware pipeline and DI.
+- Routes: `/` homepage, `/{guid}` event details, `/{guid}/beers|tasters|scores`, `/{guid}/results` hub plus `/{guid}/results/{bestbeers|controversial|deviant|similar|strongbeers|cheapalcohol|oldmanbeers}`; auth endpoints `GET /auth/me`, `POST /auth/session`, `POST /auth/logout`; taster scoring `GET|POST /score/{token}`; admin dashboard `GET /{guid}/admin`, `POST /{guid}/admin/state|score`.
+- Scoring page (`ScoringView.fs`) uses its own `ScoringLayout.fs` (no third-party scripts, no-referrer, inline CSS, works without JS) because its URL contains a secret token; responses set `Referrer-Policy`, `X-Robots-Tag` and `Cache-Control: no-store`.
+- Admin pages are wrapped in `requireAdmin` (logged in and verified email in `BeerTaste:AdminEmails`, see `Users.isAdmin`). QR codes are rendered server-side as SVG with QRCoder (`QrCode.fs`).
 - Templates live in `templates/` (module `BeerTaste.Web.Templates.*`) as Oxpecker.ViewEngine functions; every page takes `firebaseConfig: FirebaseConfig option` (threaded to `Layout.fs`, which loads the Firebase JS SDK and login widget). New result pages must also be added to the `ResultPage` DU / `allPages` in `Navigation.fs`.
 - Auth flow: client signs in with Firebase → posts ID token to `/auth/session` → server verifies it (`FirebaseAuth.fs`, FirebaseAdmin), gets/creates a `User`, creates a `Session` and sets an HttpOnly `session` cookie. `AuthMiddleware.sessionAuthMiddleware` resolves the cookie on each request; handlers use `getCurrentUser ctx`.
 - Anti-forgery is enabled: forms that POST must include `FormHelpers.antiforgeryInput ctx` and handlers call `validateAntiforgery`.
@@ -84,6 +88,7 @@ Read from user secrets (ID `beertaste-5f8f1d6d-b9a5-4e4a-b0d0-3c3c52e6c6c2`, sha
 - `BeerTaste:TableStorageConnectionString` (required, both apps)
 - `BeerTaste:FilesFolder`, `BeerTaste:ResultsBaseUrl`, `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail,FromName}` (Console)
 - `BeerTaste:Firebase:{ApiKey,AuthDomain,ProjectId,ServiceAccountKeyPath}` (Web; `ProjectId` required at startup)
+- `BeerTaste:AdminEmails` (Web; array `AdminEmails:0`, `:1`, … or a comma-separated string; missing = nobody is admin). Example: `dotnet user-secrets set "BeerTaste:AdminEmails:0" "admin@example.com" --project BeerTaste.Web`. Azure: `BeerTaste__AdminEmails__0`.
 
 ## Code Conventions
 

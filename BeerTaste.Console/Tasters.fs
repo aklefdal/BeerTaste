@@ -15,6 +15,7 @@ let rowToTaster (worksheet: ExcelWorksheet) (row: int) : Taster =
         Name = worksheet.Cells[row, 1].Text
         Email = worksheet.Cells[row, 2].Text |> Option.ofObj
         BirthYear = birthYear
+        Token = None
     }
 
 let readTasters (fileName: string) : Taster list =
