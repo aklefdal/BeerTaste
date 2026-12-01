@@ -6,15 +6,24 @@ open BeerTaste.Common
 
 let norwegianToFloat (s: string) : float = s.Replace(",", ".") |> float
 
+// Use the underlying numeric value when present; .Text is the formatted display value
+// (e.g. accounting formats show 0 as "-"). Fall back to parsing text cells.
+let cellToFloat (cell: ExcelRange) : float =
+    match cell.Value with
+    | :? double as d -> d
+    | :? int as i -> float i
+    | :? decimal as m -> float m
+    | _ -> cell.Text |> norwegianToFloat
+
 let rowToBeer (worksheet: ExcelWorksheet) (row: int) : Beer = {
     Id = worksheet.Cells[row, 1].Text |> int
     Name = worksheet.Cells[row, 2].Text
     BeerType = worksheet.Cells[row, 3].Text
     Origin = worksheet.Cells[row, 4].Text
     Producer = worksheet.Cells[row, 5].Text
-    ABV = worksheet.Cells[row, 6].Text |> norwegianToFloat
-    Volume = worksheet.Cells[row, 7].Text |> norwegianToFloat
-    Price = worksheet.Cells[row, 8].Text |> norwegianToFloat
+    ABV = worksheet.Cells[row, 6] |> cellToFloat
+    Volume = worksheet.Cells[row, 7] |> cellToFloat
+    Price = worksheet.Cells[row, 8] |> cellToFloat
     Packaging = worksheet.Cells[row, 9].Text
 }
 

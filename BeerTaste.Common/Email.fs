@@ -61,8 +61,9 @@ module Email =
 
                 mimeMessage.Body <- new TextPart("plain", Text = message.Body)
 
+                let sendRequest = MailKit.SendRequest(mimeMessage)
                 // Send email
-                let! _ = client.SendAsync(mimeMessage)
+                let! _ = client.SendAsync(sendRequest)
 
                 // Disconnect
                 do! client.DisconnectAsync(true)
@@ -101,7 +102,8 @@ module Email =
                             mimeMessage.To.Add(MailboxAddress(message.ToName, message.To))
                             mimeMessage.Subject <- message.Subject
                             mimeMessage.Body <- new TextPart("plain", Text = message.Body)
-                            let! _ = client.SendAsync(mimeMessage)
+                            let sendRequest = MailKit.SendRequest(mimeMessage)
+                            let! _ = client.SendAsync(sendRequest)
                             return Ok()
                         with ex ->
                             return Error $"Failed to send email to {message.To |> maskEmail}: {ex.Message}"
