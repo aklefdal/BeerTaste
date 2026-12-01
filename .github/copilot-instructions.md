@@ -5,7 +5,7 @@ This document provides guidance to GitHub Copilot when working with the BeerTast
 ## Project Context
 
 BeerTaste is an F# data analysis system for beer tasting events. It uses:
-- **F# with .NET 9.0** - Primary language and runtime
+- **F# with .NET 11.0** - Primary language and runtime
 - **Azure Table Storage** - Data persistence
 - **EPPlus** - Excel file operations
 - **Spectre.Console** - CLI interactions

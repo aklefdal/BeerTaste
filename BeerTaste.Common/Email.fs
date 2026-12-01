@@ -115,6 +115,51 @@ module Email =
             return results |> Seq.toList
         }
 
+    /// Builds the SMTP configuration from raw settings (null or blank = missing).
+    /// None when server, port, username, password or from-address is missing, or the port is not a number.
+    /// A missing from-name falls back to the from-address.
+    let configFromSettings
+        (server: string)
+        (port: string)
+        (username: string)
+        (password: string)
+        (fromEmail: string)
+        (fromName: string)
+        : EmailConfiguration option =
+        let value (s: string) =
+            if System.String.IsNullOrWhiteSpace s then
+                None
+            else
+                Some(s.Trim())
+
+        match value server, value port, value username, value password, value fromEmail with
+        | Some server, Some port, Some username, Some password, Some fromEmail ->
+            match System.Int32.TryParse port with
+            | true, portNumber ->
+                Some {
+                    SmtpServer = server
+                    SmtpPort = portNumber
+                    SmtpUsername = username
+                    SmtpPassword = password
+                    FromEmail = fromEmail
+                    FromName = value fromName |> Option.defaultValue fromEmail
+                }
+            | false, _ -> None
+        | _ -> None
+
+    /// Tasters who can get their personal scoring link by email: they need both an email address and a token.
+    /// Returns (taster, email, token) in the order of the input list.
+    let scoringLinkRecipients (tasters: Taster list) : (Taster * string * string) list =
+        tasters
+        |> List.choose (fun taster ->
+            match
+                taster.Email
+                |> Option.filter (System.String.IsNullOrWhiteSpace >> not),
+                taster.Token
+            with
+            | Some email, Some token -> Some(taster, email.Trim(), token)
+            | _ -> None)
+
     let createBeerTasteResultsEmail
         (beerTasteName: string)
         (resultsUrl: string)

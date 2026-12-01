@@ -108,6 +108,24 @@ let getAdminEmails (config: IConfiguration) : string list =
     |> List.map _.Trim()
     |> List.filter (String.IsNullOrWhiteSpace >> not)
 
+/// SMTP settings for sending taster links, registered as a singleton. Config = None when not configured.
+type WebEmail = { Config: EmailConfiguration option }
+
+/// SMTP configuration from `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail,FromName}` (same as the Console).
+let getEmailConfig (config: IConfiguration) : EmailConfiguration option =
+    let setting (name: string) =
+        config[$"BeerTaste:Smtp:{name}"]
+        |> Option.ofObj
+        |> Option.defaultValue ""
+
+    Email.configFromSettings
+        (setting "Server")
+        (setting "Port")
+        (setting "Username")
+        (setting "Password")
+        (setting "FromEmail")
+        (setting "FromName")
+
 let homepage (firebaseConfig: FirebaseConfig option) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
@@ -372,6 +390,10 @@ let tryParseInt (s: string) : int option =
 
 let isGuid (s: string) = fst (Guid.TryParse(s))
 
+/// Scheme and host of the current request, used to build absolute taster links.
+let baseUrl (ctx: HttpContext) =
+    $"{ctx.Request.Scheme}://{ctx.Request.Host}"
+
 // ---------------------------------------------------------------------------
 // Taster scoring page: /score/{token}
 // ---------------------------------------------------------------------------
@@ -551,7 +573,26 @@ let private noticeText (t: Translations) (code: string) : string option =
     | "invalidscore" -> Some t.InvalidScore
     | "locked" -> Some t.ScoresLockedInSetup
     | "unknown" -> Some t.UnknownBeerOrTaster
+    | "emailnotconfigured" -> Some t.EmailNotConfigured
+    | "linksclosed" -> Some t.LinksNotSentWhenClosed
+    | "noemail" -> Some t.NoTastersWithEmail
     | _ -> None
+
+/// Notice from the query string. "linkssent" carries its numbers in `sent` and `failed` (comma-separated names).
+let private noticeFromQuery (t: Translations) (ctx: HttpContext) : string option =
+    match ctx.Request.Query["notice"].ToString() with
+    | "linkssent" ->
+        let sent =
+            ctx.Request.Query["sent"].ToString()
+            |> tryParseInt
+            |> Option.defaultValue 0
+
+        let failed =
+            ctx.Request.Query["failed"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)
+            |> List.ofArray
+
+        Some(t.LinksSent sent failed)
+    | code -> noticeText t code
 
 let private adminMessage
     (ctx: HttpContext)
@@ -571,6 +612,7 @@ let private renderAdmin
     (beerTaste: BeerTaste)
     (notice: string option)
     (confirmFinishMissing: int option)
+    (confirmSendLinks: (int * string list) option)
     : Task =
     let language = getLanguage ctx
     let guid = beerTaste.BeerTasteGuid
@@ -580,10 +622,12 @@ let private renderAdmin
         Beers = Beers.fetchBeers storage guid
         Tasters = Tasters.fetchTasters storage guid
         Scores = Scores.fetchScores storage guid
-        BaseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}"
+        BaseUrl = baseUrl ctx
         Notice = notice
         ConfirmFinishMissing = confirmFinishMissing
         QrSvg = QrCode.svg
+        EmailEnabled = ctx.RequestServices.GetRequiredService<WebEmail>().Config.IsSome
+        ConfirmSendLinks = confirmSendLinks
     }
 
     ctx.WriteHtmlView(AdminView.view language firebaseConfig (fun () -> FormHelpers.antiforgeryInput ctx) model)
@@ -599,12 +643,7 @@ let adminPage
 
         match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
         | None -> adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
-        | Some beerTaste ->
-            let notice =
-                ctx.Request.Query["notice"].ToString()
-                |> noticeText t
-
-            renderAdmin ctx storage firebaseConfig beerTaste notice None)
+        | Some beerTaste -> renderAdmin ctx storage firebaseConfig beerTaste (noticeFromQuery t ctx) None None)
 
 /// Common start of admin POSTs: admin check, anti-forgery and event lookup.
 let private adminPost
@@ -682,7 +721,7 @@ let postAdminState
                         (Scores.fetchScores storage beerTasteGuid)
 
                 if missing > 0 && formValue form "confirm" <> "yes" then
-                    return! renderAdmin ctx storage firebaseConfig beerTaste None (Some missing)
+                    return! renderAdmin ctx storage firebaseConfig beerTaste None (Some missing) None
                 else
                     return! changeState newState
             | Some(_, Ok newState) -> return! changeState newState
@@ -736,6 +775,103 @@ let postAdminScore
                         return! seeOther $"{adminUrl}#beer-{id}" ctx
         })
 
+/// Sends tasters their personal scoring link by email. Form: taster = name (one taster, sent at once) or
+/// empty (all tasters with an email address, after a confirmation step). Only in Setup and Scoring.
+let postAdminSendLinks
+    (storage: BeerTasteTableStorage)
+    (firebaseConfig: FirebaseConfig option)
+    (adminEmails: string list)
+    (beerTasteGuid: string)
+    : EndpointHandler =
+    adminPost storage firebaseConfig adminEmails beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let t = getTranslations (getLanguage ctx)
+            let adminUrl = $"/{beerTasteGuid}/admin"
+
+            let withNotice code =
+                seeOther $"{adminUrl}?notice={code}#taster-links" ctx
+
+            match ctx.RequestServices.GetRequiredService<WebEmail>().Config with
+            | None -> return! withNotice "emailnotconfigured"
+            | Some _ when not (AdminView.canSendLinks beerTaste.ScoringState) -> return! withNotice "linksclosed"
+            | Some emailConfig ->
+                let tasterName = formValue form "taster"
+                let sendToAll = String.IsNullOrEmpty tasterName
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
+
+                let selected =
+                    if sendToAll then
+                        tasters
+                    else
+                        tasters
+                        |> List.filter (fun t -> t.Name = tasterName)
+
+                let recipients = Email.scoringLinkRecipients selected
+
+                let withoutEmail =
+                    let names =
+                        recipients
+                        |> List.map (fun (t, _, _) -> t.Name)
+                        |> Set.ofList
+
+                    selected
+                    |> List.map _.Name
+                    |> List.filter (names.Contains >> not)
+
+                if selected.IsEmpty then
+                    return! withNotice "unknown"
+                elif recipients.IsEmpty then
+                    return! withNotice "noemail"
+                elif sendToAll && formValue form "confirm" <> "yes" then
+                    return!
+                        renderAdmin
+                            ctx
+                            storage
+                            firebaseConfig
+                            beerTaste
+                            None
+                            None
+                            (Some(recipients.Length, withoutEmail))
+                else
+                    let messages =
+                        recipients
+                        |> List.map (fun (taster, email, token) -> {
+                            To = email
+                            ToName = taster.Name
+                            Subject = t.ScoringLinkEmailSubject beerTaste.ShortName
+                            Body =
+                                t.ScoringLinkEmailBody taster.Name beerTaste.ShortName $"{baseUrl ctx}/score/{token}"
+                        })
+
+                    let logger = ctx.GetLogger()
+
+                    // A connection or login failure means nothing was sent
+                    let! results =
+                        task {
+                            try
+                                return! Email.sendEmails emailConfig messages
+                            with ex ->
+                                logger.LogError(ex, "Could not connect to the SMTP server to send taster links")
+
+                                return
+                                    messages
+                                    |> List.map (fun m -> m, Error ex.Message)
+                        }
+
+                    let failed =
+                        results
+                        |> List.choose (fun (message, result) ->
+                            match result with
+                            | Ok() -> None
+                            | Error error ->
+                                logger.LogWarning("Taster link email failed: {Error}", error)
+                                Some message.ToName)
+
+                    let sent = results.Length - failed.Length
+                    let failedParam = Uri.EscapeDataString(String.concat "," failed)
+                    return! seeOther $"{adminUrl}?notice=linkssent&sent={sent}&failed={failedParam}#taster-links" ctx
+        })
+
 let endpoints dc storage firebaseConfig adminEmails = [
     GET [
         route "/" <| homepage firebaseConfig
@@ -761,6 +897,7 @@ let endpoints dc storage firebaseConfig adminEmails = [
         routef "/score/{%s}" (postScore dc storage)
         routef "/{%s}/admin/state" (postAdminState dc storage firebaseConfig adminEmails)
         routef "/{%s}/admin/score" (postAdminScore dc storage firebaseConfig adminEmails)
+        routef "/{%s}/admin/send-links" (postAdminSendLinks storage firebaseConfig adminEmails)
     ]
 ]
 
@@ -843,6 +980,7 @@ let main args =
             .AddMemoryCache()
             .AddAntiforgery()
             .AddSingleton(storage)
+            .AddSingleton({ Config = getEmailConfig config })
         |> ignore
 
         FirebaseAuth.initialize config
@@ -855,6 +993,9 @@ let main args =
 
         if adminEmails.IsEmpty then
             app.Logger.LogWarning("No 'BeerTaste:AdminEmails' configured: nobody can use the admin dashboard")
+
+        if app.Services.GetRequiredService<WebEmail>().Config.IsNone then
+            app.Logger.LogWarning("No complete 'BeerTaste:Smtp' configuration: taster links cannot be sent by email")
 
         configureApp app dc storage firebaseConfig adminEmails
         app.Run()

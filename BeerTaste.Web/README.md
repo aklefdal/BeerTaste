@@ -21,6 +21,8 @@ environment variables (`BeerTaste__...`).
 | `BeerTaste:Firebase:ApiKey`, `BeerTaste:Firebase:AuthDomain` | no | Enables the login widget |
 | `BeerTaste:Firebase:ServiceAccountKeyPath` | no | Service account key (or use `GOOGLE_APPLICATION_CREDENTIALS`) |
 | `BeerTaste:AdminEmails` | no | Emails that may use the admin dashboard. Missing = nobody is admin |
+| `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail}` | no | SMTP for emailing tasters their scoring link from the dashboard (same keys as the Console). Missing = the dashboard says email is not configured |
+| `BeerTaste:Smtp:FromName` | no | Sender name (defaults to `FromEmail`) |
 
 ### Admin emails
 
@@ -38,6 +40,14 @@ In Azure App Service use the app settings `BeerTaste__AdminEmails__0`, `BeerTast
 (or a single `BeerTaste__AdminEmails` with a comma-separated list).
 
 Sessions created before the email was stored have no email, so an admin must log out and in again once.
+
+### Emailing taster links
+
+With `BeerTaste:Smtp:*` configured, the dashboard can email each taster their personal scoring link, either
+one taster at a time or all tasters with an email address (after a confirmation). This is only offered before
+and during scoring, and the email is written in the dashboard's language. In Azure App Service use the app settings
+`BeerTaste__Smtp__Server`, `BeerTaste__Smtp__Port`, `BeerTaste__Smtp__Username`, `BeerTaste__Smtp__Password`,
+`BeerTaste__Smtp__FromEmail` and `BeerTaste__Smtp__FromName`.
 
 ## Scoring
 

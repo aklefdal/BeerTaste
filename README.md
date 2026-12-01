@@ -25,7 +25,7 @@ A comprehensive F# data analysis system for organizing and analyzing beer tastin
 
 ### Prerequisites
 
-- .NET 10.0 SDK or later
+- .NET 11.0 SDK or later
 - Azure Storage Account (for persistence)
 - SendGrid account (optional - for email notifications)
 - Excel for data entry (optional - can use other tools to edit .xlsx files)
@@ -72,7 +72,7 @@ BeerTaste/
 
 ### BeerTaste.Common
 
-Shared .NET 10.0 class library containing:
+Shared .NET 11.0 class library containing:
 - Domain models (Beer, Taster, Score, BeerTaste event)
 - Azure Table Storage operations (4 tables: beertaste, beers, tasters, scores)
 - Email notifications via SendGrid

@@ -19,7 +19,14 @@ type AdminModel = {
     ConfirmFinishMissing: int option
     /// Renders a QR code for a URL as inline SVG
     QrSvg: string -> string
+    /// True when SMTP is configured, so taster links can be sent by email
+    EmailEnabled: bool
+    /// Some (recipient count, names of tasters without email) when the admin must confirm sending links to all
+    ConfirmSendLinks: (int * string list) option
 }
+
+/// Taster links are only sent by email while they are useful: before and during scoring.
+let canSendLinks (state: ScoringState) = state <> Closed
 
 let private styles =
     """
@@ -32,6 +39,7 @@ let private styles =
 .admin-matrix .progress { display: block; font-weight: normal; font-size: 0.9em; }
 .js .cell-save { display: none; }
 .taster-link { width: 22em; max-width: 100%; }
+form.send-links { display: inline-block; }
 .qr svg { width: 220px; height: 220px; background: #fff; }
 """
 
@@ -196,9 +204,50 @@ let private matrix (t: Translations) (antiforgery: unit -> HtmlElement) (model: 
         }
     }
 
-let private tasterLinks (t: Translations) (model: AdminModel) : HtmlElement =
-    section () {
+let private sendLinksForm
+    (guid: string)
+    (antiforgery: unit -> HtmlElement)
+    (tasterName: string)
+    (confirm: bool)
+    (label: string)
+    =
+    form (method = "post", action = $"/{guid}/admin/send-links", class' = "send-links") {
+        antiforgery ()
+        // Empty taster name = all tasters
+        input (type' = "hidden", name = "taster", value = tasterName)
+
+        if confirm then
+            input (type' = "hidden", name = "confirm", value = "yes")
+
+        button (type' = "submit") { label }
+    }
+
+let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (model: AdminModel) : HtmlElement =
+    let guid = model.BeerTaste.BeerTasteGuid
+
+    let sendingAllowed =
+        model.EmailEnabled
+        && canSendLinks model.BeerTaste.ScoringState
+
+    section (id = "taster-links") {
         h2 () { t.TasterLinks }
+
+        if not model.EmailEnabled then
+            p () { t.EmailNotConfigured }
+        elif sendingAllowed then
+            match model.ConfirmSendLinks with
+            | Some(count, withoutEmail) ->
+                div(class' = "admin-confirm").attr("role", "alertdialog") {
+                    p () { strong () { t.ConfirmSendLinks count } }
+
+                    if not withoutEmail.IsEmpty then
+                        p () { t.TastersWithoutEmail(String.concat ", " withoutEmail) }
+
+                    sendLinksForm guid antiforgery "" true t.ConfirmSendLinksButton
+                    raw " "
+                    a (href = $"/{guid}/admin#taster-links") { t.Cancel }
+                }
+            | None -> div (class' = "admin-actions") { sendLinksForm guid antiforgery "" false t.SendLinksToAll }
 
         table () {
             tbody () {
@@ -227,6 +276,14 @@ let private tasterLinks (t: Translations) (model: AdminModel) : HtmlElement =
                                 a(href = $"/score/{token}", target = "_blank").attr("rel", "noreferrer noopener") {
                                     t.OpenAs taster.Name
                                 }
+
+                                raw " "
+
+                                if sendingAllowed then
+                                    match taster.Email with
+                                    | Some email when not (System.String.IsNullOrWhiteSpace email) ->
+                                        sendLinksForm guid antiforgery taster.Name false t.SendLinkByEmail
+                                    | _ -> span () { t.NoEmailAddress }
 
                                 details () {
                                     summary () { t.ShowQrCode }
@@ -257,7 +314,7 @@ let view
 
         lifecycle t antiforgery model
         matrix t antiforgery model
-        tasterLinks t model
+        tasterLinks t antiforgery model
         script () { raw adminScript }
     ]
 

@@ -150,3 +150,81 @@ module CreateBeerTasteResultsEmailTests =
         for line in lines do
             if line.Length > 0 then
                 Assert.False(System.Char.IsWhiteSpace(line[0]), $"Line starts with whitespace: '{line}'")
+
+module ConfigFromSettingsTests =
+    [<Fact>]
+    let ``configFromSettings returns config when all required settings are present`` () =
+        let config =
+            Email.configFromSettings "smtp.example.com" "587" "user" "secret" "from@example.com" "BeerTaste"
+
+        Assert.Equal(
+            Some {
+                SmtpServer = "smtp.example.com"
+                SmtpPort = 587
+                SmtpUsername = "user"
+                SmtpPassword = "secret"
+                FromEmail = "from@example.com"
+                FromName = "BeerTaste"
+            },
+            config
+        )
+
+    [<Fact>]
+    let ``configFromSettings falls back to from-address when from-name is missing`` () =
+        let config = Email.configFromSettings "smtp.example.com" "587" "user" "secret" "from@example.com" null
+
+        Assert.Equal("from@example.com", config.Value.FromName)
+
+    [<Theory>]
+    [<InlineData(null, "587", "user", "secret", "from@example.com")>]
+    [<InlineData("smtp.example.com", "", "user", "secret", "from@example.com")>]
+    [<InlineData("smtp.example.com", "587", " ", "secret", "from@example.com")>]
+    [<InlineData("smtp.example.com", "587", "user", null, "from@example.com")>]
+    [<InlineData("smtp.example.com", "587", "user", "secret", "")>]
+    [<InlineData("smtp.example.com", "not-a-port", "user", "secret", "from@example.com")>]
+    let ``configFromSettings returns None when a required setting is missing or invalid``
+        (server: string)
+        (port: string)
+        (username: string)
+        (password: string)
+        (fromEmail: string)
+        =
+        Assert.True((Email.configFromSettings server port username password fromEmail "Name").IsNone)
+
+module ScoringLinkRecipientsTests =
+    let taster name email token = {
+        Name = name
+        Email = email
+        BirthYear = None
+        Token = token
+    }
+
+    [<Fact>]
+    let ``scoringLinkRecipients keeps only tasters with both email and token`` () =
+        let tasters = [
+            taster "Ola" (Some "ola@example.com") (Some "token-ola")
+            taster "Kari" None (Some "token-kari")
+            taster "Per" (Some "per@example.com") None
+            taster "Nils" (Some "  ") (Some "token-nils")
+        ]
+
+        let recipients =
+            Email.scoringLinkRecipients tasters
+            |> List.map (fun (t, email, token) -> t.Name, email, token)
+
+        Assert.Equal<(string * string * string) list>(
+            [
+                "Ola", "ola@example.com", "token-ola"
+            ],
+            recipients
+        )
+
+    [<Fact>]
+    let ``scoringLinkRecipients trims the email address`` () =
+        let recipients =
+            Email.scoringLinkRecipients [
+                taster "Ola" (Some " ola@example.com ") (Some "t")
+            ]
+
+        let _, email, _ = List.exactlyOne recipients
+        Assert.Equal("ola@example.com", email)

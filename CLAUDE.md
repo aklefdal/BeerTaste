@@ -58,7 +58,7 @@ All Azure Table Storage access goes through Common; Console and Web only do pres
 - Entities use plain `TableEntity` with `xxxToEntity` / `entityToXxx` conversion functions. Beers are replaced with delete-then-insert; tasters with `Tasters.replaceTasters` (keeps tokens of unchanged names); scores are only written one at a time (`Scores.upsertScore`) or filled in with empty rows (`Scores.ensureMatrix`).
 - `ScoringState.fs`: event lifecycle `Setup -> Scoring -> Closed` (reopen `Closed -> Scoring`) via the pure `ScoringState.transition`; `ScoreWrites.canWrite` (taster: `Scoring`; admin: `Scoring`/`Closed`). Events without a stored state are `Closed`.
 - `Scores.fs`: `ScoreValue: int option` (missing score = `None`, valid values 1–10); `Results.fs` converts to float only for statistics.
-- `Email.fs`: SMTP via MailKit (README's mention of SendGrid is outdated). Only admins receive emails (`isAdmin`).
+- `Email.fs`: SMTP via MailKit (README's mention of SendGrid is outdated). The Console results email only goes to admins (`isAdmin`); the web sends tasters their scoring link (`scoringLinkRecipients`, `configFromSettings`).
 - Compilation order in the `.fsproj` matters (e.g. `Users.fs` before `Sessions.fs` before `Scores.fs`).
 
 ### BeerTaste.Console
@@ -73,7 +73,7 @@ Event workflow for `<short-name>`, orchestrated in `Program.fs` with an `option 
 ### BeerTaste.Web
 
 - `Program.fs` contains everything wiring-related: `DataCache` (wraps storage with `IMemoryCache`, 10-min TTL per `beerTasteGuid`; every web write must call `dc.Invalidate guid`, and the scoring page/admin dashboard read scores and state directly from storage), endpoint handlers, routes, middleware pipeline and DI.
-- Routes: `/` homepage, `/{guid}` event details, `/{guid}/beers|tasters|scores`, `/{guid}/results` hub plus `/{guid}/results/{bestbeers|controversial|deviant|similar|strongbeers|cheapalcohol|oldmanbeers}`; auth endpoints `GET /auth/me`, `POST /auth/session`, `POST /auth/logout`; taster scoring `GET|POST /score/{token}`; admin dashboard `GET /{guid}/admin`, `POST /{guid}/admin/state|score`.
+- Routes: `/` homepage, `/{guid}` event details, `/{guid}/beers|tasters|scores`, `/{guid}/results` hub plus `/{guid}/results/{bestbeers|controversial|deviant|similar|strongbeers|cheapalcohol|oldmanbeers}`; auth endpoints `GET /auth/me`, `POST /auth/session`, `POST /auth/logout`; taster scoring `GET|POST /score/{token}`; admin dashboard `GET /{guid}/admin`, `POST /{guid}/admin/state|score|send-links` (send-links emails tasters their scoring link; all tasters need a confirm step; only in `Setup`/`Scoring`).
 - Scoring page (`ScoringView.fs`) uses its own `ScoringLayout.fs` (no third-party scripts, no-referrer, inline CSS, works without JS) because its URL contains a secret token; responses set `Referrer-Policy`, `X-Robots-Tag` and `Cache-Control: no-store`.
 - Admin pages are wrapped in `requireAdmin` (logged in and verified email in `BeerTaste:AdminEmails`, see `Users.isAdmin`). QR codes are rendered server-side as SVG with QRCoder (`QrCode.fs`).
 - Templates live in `templates/` (module `BeerTaste.Web.Templates.*`) as Oxpecker.ViewEngine functions; every page takes `firebaseConfig: FirebaseConfig option` (threaded to `Layout.fs`, which loads the Firebase JS SDK and login widget). New result pages must also be added to the `ResultPage` DU / `allPages` in `Navigation.fs`.
@@ -86,7 +86,7 @@ Event workflow for `<short-name>`, orchestrated in `Program.fs` with an `option 
 Read from user secrets (ID `beertaste-5f8f1d6d-b9a5-4e4a-b0d0-3c3c52e6c6c2`, shared by Console and Web) and environment variables (`BeerTaste__...`):
 
 - `BeerTaste:TableStorageConnectionString` (required, both apps)
-- `BeerTaste:FilesFolder`, `BeerTaste:ResultsBaseUrl`, `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail,FromName}` (Console)
+- `BeerTaste:FilesFolder`, `BeerTaste:ResultsBaseUrl` (Console); `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail,FromName}` (Console and Web; Azure: `BeerTaste__Smtp__Server` etc.; without it the dashboard cannot email taster links)
 - `BeerTaste:Firebase:{ApiKey,AuthDomain,ProjectId,ServiceAccountKeyPath}` (Web; `ProjectId` required at startup)
 - `BeerTaste:AdminEmails` (Web; array `AdminEmails:0`, `:1`, … or a comma-separated string; missing = nobody is admin). Example: `dotnet user-secrets set "BeerTaste:AdminEmails:0" "admin@example.com" --project BeerTaste.Web`. Azure: `BeerTaste__AdminEmails__0`.
 

@@ -128,6 +128,20 @@ type Translations = {
     OpenAs: string -> string
     ShowQrCode: string
     NoLink: string
+    // Sending taster links by email
+    SendLinksToAll: string
+    SendLinkByEmail: string
+    NoEmailAddress: string
+    ConfirmSendLinks: int -> string
+    ConfirmSendLinksButton: string
+    TastersWithoutEmail: string -> string
+    LinksSent: int -> string list -> string
+    NoTastersWithEmail: string
+    EmailNotConfigured: string
+    LinksNotSentWhenClosed: string
+    ScoringLinkEmailSubject: string -> string
+    /// taster name -> event name -> scoring URL -> plain-text body
+    ScoringLinkEmailBody: string -> string -> string -> string
     LoginRequired: string
     LoginRequiredHelp: string
     Forbidden: string
@@ -256,6 +270,31 @@ let englishTranslations: Translations = {
     OpenAs = fun name -> $"Open as {name}"
     ShowQrCode = "Show QR code"
     NoLink = "No link (taster has no token)"
+    SendLinksToAll = "Send links by email to all tasters"
+    SendLinkByEmail = "Send by email"
+    NoEmailAddress = "No email address"
+    ConfirmSendLinks = fun count -> $"Send the personal scoring link by email to {count} tasters?"
+    ConfirmSendLinksButton = "Yes, send"
+    TastersWithoutEmail = fun names -> $"No email address, will not get an email: {names}"
+    LinksSent =
+        fun sent failed ->
+            let failedText = $"""Could not send the email to: {String.concat ", " failed}."""
+
+            match sent, failed with
+            | _, [] -> $"Scoring link sent by email to {sent} taster(s)."
+            | 0, _ -> failedText
+            | _ -> $"Scoring link sent by email to {sent} taster(s). {failedText}"
+    NoTastersWithEmail = "None of the selected tasters have an email address."
+    EmailNotConfigured = "Email is not configured on the server, so links cannot be sent by email."
+    LinksNotSentWhenClosed = "Scoring is finished, so links are not sent."
+    ScoringLinkEmailSubject = fun eventName -> $"Your scoring link: {eventName}"
+    ScoringLinkEmailBody =
+        fun name eventName url ->
+            $"Hi {name},\n\n"
+            + $"Here is your personal link for scoring the beers at \"{eventName}\":\n\n"
+            + $"{url}\n\n"
+            + "Open it on your phone. You do not need to log in. The link is personal, so please do not share it.\n\n"
+            + "Cheers!\n"
     LoginRequired = "Log in to see the admin page."
     LoginRequiredHelp = "Use the Login link at the top right, then reload this page."
     Forbidden = "You do not have access to this page."
@@ -384,6 +423,31 @@ let norwegianTranslations: Translations = {
     OpenAs = fun name -> $"Åpne som {name}"
     ShowQrCode = "Vis QR-kode"
     NoLink = "Ingen lenke (smakeren mangler token)"
+    SendLinksToAll = "Send lenker på e-post til alle smakerne"
+    SendLinkByEmail = "Send på e-post"
+    NoEmailAddress = "Mangler e-postadresse"
+    ConfirmSendLinks = fun count -> $"Sende den personlige lenken for poenggiving på e-post til {count} smakere?"
+    ConfirmSendLinksButton = "Ja, send"
+    TastersWithoutEmail = fun names -> $"Mangler e-postadresse og får ikke e-post: {names}"
+    LinksSent =
+        fun sent failed ->
+            let failedText = $"""Kunne ikke sende e-post til: {String.concat ", " failed}."""
+
+            match sent, failed with
+            | _, [] -> $"Lenken for poenggiving er sendt på e-post til {sent} smaker(e)."
+            | 0, _ -> failedText
+            | _ -> $"Lenken for poenggiving er sendt på e-post til {sent} smaker(e). {failedText}"
+    NoTastersWithEmail = "Ingen av de valgte smakerne har e-postadresse."
+    EmailNotConfigured = "E-post er ikke satt opp på serveren, så lenker kan ikke sendes på e-post."
+    LinksNotSentWhenClosed = "Poenggivingen er avsluttet, så lenker sendes ikke."
+    ScoringLinkEmailSubject = fun eventName -> $"Din lenke for poenggiving: {eventName}"
+    ScoringLinkEmailBody =
+        fun name eventName url ->
+            $"Hei {name}!\n\n"
+            + $"Her er din personlige lenke for å gi poeng til ølene på «{eventName}»:\n\n"
+            + $"{url}\n\n"
+            + "Åpne den på mobilen. Du trenger ikke logge inn. Lenken er personlig, så ikke del den med andre.\n\n"
+            + "Skål!\n"
     LoginRequired = "Logg inn for å se administrasjonssiden."
     LoginRequiredHelp = "Bruk Logg inn-lenken øverst til høyre, og last deretter inn siden på nytt."
     Forbidden = "Du har ikke tilgang til denne siden."

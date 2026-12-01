@@ -77,6 +77,27 @@ For each taster the dashboard SHALL show their personal scoring link as a QR cod
 - **WHEN** a taster scans their QR code on the admin's screen
 - **THEN** their phone opens their own scoring page
 
+### Requirement: Emailing taster links
+When email is configured, the admin SHALL be able to email tasters their personal scoring link, to one taster or, after an explicit confirmation, to all tasters with an email address. This SHALL only be possible in `Setup` or `Scoring`. The email SHALL use the dashboard's language, and the dashboard SHALL report emails that could not be sent.
+
+#### Scenario: Send links to all tasters
+- **WHEN** the admin chooses "Send links by email to all tasters" for an event with 4 tasters, where Per has no email address
+- **THEN** the admin is asked to confirm sending to 3 tasters and told that Per has no email address
+- **AND** nothing is sent until the admin confirms
+- **AND** after confirming, each of the 3 tasters gets an email with their own scoring link
+
+#### Scenario: Resend to one taster
+- **WHEN** the admin chooses "Send by email" for Kari
+- **THEN** only Kari gets an email with her scoring link
+
+#### Scenario: Sending fails
+- **WHEN** the mail server cannot be reached while sending to Kari
+- **THEN** the dashboard says that the email to Kari could not be sent
+
+#### Scenario: Scoring finished
+- **WHEN** the event is `Closed`
+- **THEN** the dashboard offers no way to email links, and a send request is refused
+
 ### Requirement: Fresh data for events in progress
 Pages showing an event's scores, results or scoring state SHALL reflect any score or state change made through the web within a few seconds, regardless of caching.
 
