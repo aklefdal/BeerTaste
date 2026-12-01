@@ -57,7 +57,7 @@
 ## 9. Integration
 
 - [x] 9.1 Run `.\Format.ps1`, `.\Check-Format.ps1`, `dotnet build -c Release` and `dotnet test`, and verify all pass
-- [ ] 9.2 End-to-end dry run with 3 beers and 3 tasters: Console setup -> open scoring -> score from two phones (one via QR) -> admin corrects a score -> finish -> results pages show the expected values -> Console results step reads the web scores
+- [x] 9.2 End-to-end dry run with 3 beers and 3 tasters: Console setup -> open scoring -> score from two phones (one via QR) -> admin corrects a score -> finish -> results pages show the expected values -> Console results step reads the web scores
 
 ## 10. Emailing taster links
 

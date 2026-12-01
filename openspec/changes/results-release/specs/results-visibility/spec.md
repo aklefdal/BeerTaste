@@ -1,0 +1,58 @@
+# Spec Delta
+
+## Purpose
+
+Keeps an event's results and score table hidden from everyone except admins until the admin has presented them, so tasters cannot spoil the reveal.
+
+## ADDED Requirements
+
+### Requirement: Results hidden until presented
+Until an event is `Presented`, a viewer who is not an admin SHALL NOT see the event's results hub, any results page or the score table. Instead they SHALL get a "results not yet available" page with HTTP status 403 that contains no scores, averages or rankings.
+
+#### Scenario: Taster opens results during scoring
+- **WHEN** a viewer who is not an admin opens `/{beerTasteGuid}/results/bestbeers` while the event is in `Scoring`
+- **THEN** a "results not yet available" page is shown with status 403
+- **AND** no score or result data for the event is in the response
+
+#### Scenario: Score table before presentation
+- **WHEN** a viewer who is not logged in opens `/{beerTasteGuid}/scores` while the event is in `Closed`
+- **THEN** a "results not yet available" page is shown with status 403
+
+### Requirement: Results visible to everyone after presentation
+When an event is `Presented`, its results hub, every results page and the score table SHALL be shown to every viewer, logged in or not.
+
+#### Scenario: Taster opens results after presentation
+- **WHEN** a viewer who is not logged in opens `/{beerTasteGuid}/results` for a `Presented` event
+- **THEN** the results hub is shown
+
+#### Scenario: Back to closed hides results again
+- **WHEN** the admin takes a `Presented` event back to `Closed`
+- **THEN** viewers who are not admins get the "results not yet available" page again
+
+### Requirement: Admins always see results
+An admin SHALL see the results hub, every results page and the score table of an event in any state, so they can prepare and present the results.
+
+#### Scenario: Admin prepares the presentation
+- **WHEN** an admin opens `/{beerTasteGuid}/results/controversial` while the event is in `Closed`
+- **THEN** the results page is shown with the current scores
+
+### Requirement: Legacy events keep public results
+Events created before scoring states existed SHALL keep showing their results and score table to every viewer.
+
+#### Scenario: Old event
+- **WHEN** a viewer who is not logged in opens the results of an event that has no stored scoring state
+- **THEN** the results are shown as before
+
+### Requirement: Beers and tasters stay public
+The event page, the beers page and the tasters page SHALL stay visible to every viewer in every state.
+
+#### Scenario: Beer list before presentation
+- **WHEN** a viewer who is not logged in opens `/{beerTasteGuid}/beers` while the event is in `Scoring`
+- **THEN** the beer list is shown
+
+### Requirement: Localized not-available page
+The "results not yet available" page SHALL be available in English and Norwegian, chosen in the same way as the rest of the site.
+
+#### Scenario: Norwegian viewer
+- **WHEN** a viewer whose language is Norwegian gets the "results not yet available" page
+- **THEN** its text is in Norwegian

@@ -1,0 +1,89 @@
+# tasting-lifecycle Specification
+
+## Purpose
+
+Defines the scoring state of a beer tasting event, which transitions between states are allowed, and how the state decides who may change scores and when beers and tasters may be replaced.
+
+## Requirements
+
+### Requirement: Event scoring state
+Every event SHALL have exactly one scoring state: `Setup`, `Scoring` or `Closed`. A newly created event SHALL start in `Setup`. An existing event that has no stored scoring state SHALL be treated as `Closed`.
+
+#### Scenario: New event starts in Setup
+- **WHEN** an event is created
+- **THEN** its scoring state is `Setup`
+
+#### Scenario: Legacy event is treated as Closed
+- **WHEN** an event that was created before scoring states existed is loaded
+- **THEN** its scoring state is `Closed`
+- **AND** its scores and results are shown as before
+
+### Requirement: Allowed state transitions
+Only an admin SHALL change the scoring state. Only `Setup` -> `Scoring`, `Scoring` -> `Closed` and `Closed` -> `Scoring` (reopen) are allowed. Any other transition SHALL be rejected and leave the state unchanged.
+
+#### Scenario: Admin opens scoring
+- **WHEN** an admin opens scoring for an event in `Setup` that has at least one beer and one taster
+- **THEN** the event's state becomes `Scoring`
+
+#### Scenario: Opening scoring without beers or tasters is rejected
+- **WHEN** an admin opens scoring for an event in `Setup` that has no beers or no tasters
+- **THEN** the state stays `Setup`
+- **AND** the admin is told what is missing
+
+#### Scenario: Admin finishes scoring
+- **WHEN** an admin finishes scoring for an event in `Scoring`
+- **THEN** the event's state becomes `Closed`
+
+#### Scenario: Admin reopens scoring
+- **WHEN** an admin reopens scoring for an event in `Closed`
+- **THEN** the event's state becomes `Scoring`
+- **AND** all scores entered so far are kept
+
+#### Scenario: Invalid transition is rejected
+- **WHEN** a transition from `Scoring` to `Setup`, or from `Closed` to `Setup`, is requested
+- **THEN** the request is rejected and the state is unchanged
+
+### Requirement: Complete score matrix when scoring opens
+When scoring opens for the first time, the system SHALL make sure there is a score entry, initially empty, for every combination of beer and taster in the event, so that results always cover every beer and taster.
+
+#### Scenario: Empty scores are created on open
+- **WHEN** scoring is opened for an event with 3 beers and 4 tasters
+- **THEN** the event has 12 score entries, all without a value
+
+#### Scenario: Reopening keeps existing scores
+- **WHEN** scoring is reopened for a `Closed` event
+- **THEN** no existing score value is cleared or replaced
+
+### Requirement: Taster score writes depend on state
+A taster SHALL be able to change their own scores only while the event is in `Scoring`. In `Setup` and `Closed`, a taster's attempt to change a score SHALL be rejected and the stored score left unchanged.
+
+#### Scenario: Taster scores during Scoring
+- **WHEN** the event is in `Scoring` and a taster submits a score
+- **THEN** the score is saved
+
+#### Scenario: Taster score after Closed is rejected
+- **WHEN** the event is in `Closed` and a taster submits a score
+- **THEN** the score is not changed
+- **AND** the taster is told that scoring is finished
+
+### Requirement: Admin score writes depend on state
+An admin SHALL be able to change any taster's score while the event is in `Scoring` or `Closed`. Admin score changes SHALL be rejected in `Setup`.
+
+#### Scenario: Admin corrects a score after Closed
+- **WHEN** the event is in `Closed` and an admin changes a taster's score
+- **THEN** the score is saved
+
+### Requirement: Beers and tasters are frozen after Setup
+Beers and tasters SHALL only be replaced from the Excel workbook while the event is in `Setup`. Once scoring has opened, any attempt to push beers or tasters SHALL be refused with an explanation and stored data SHALL be left unchanged.
+
+#### Scenario: Console push refused during Scoring
+- **WHEN** the event is in `Scoring` and the admin runs the Console workflow and confirms the beers or tasters
+- **THEN** nothing is written to storage
+- **AND** the Console explains that beers and tasters are locked because scoring has opened
+
+### Requirement: Scores are owned by the web
+The Excel workbook SHALL NOT be a source of scores. The Console workflow SHALL NOT create or read a score sheet and SHALL NOT write, replace or delete scores.
+
+#### Scenario: Console run does not touch scores
+- **WHEN** the admin runs the Console workflow for an event that has scores entered on the web
+- **THEN** all those scores are unchanged afterwards
