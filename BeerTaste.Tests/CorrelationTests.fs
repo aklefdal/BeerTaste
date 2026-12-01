@@ -167,31 +167,31 @@ module CorrelationToAbvTests =
         Assert.Equal(2, result.Length)
         Assert.True(result[0].Value >= result[1].Value)
 
-module CorrelationToAbvPriceTests =
+module CorrelationToAlcoholPerPriceTests =
     [<Fact>]
-    let ``correlationToAbvPrice returns empty list for empty tasters`` () =
+    let ``correlationToAlcoholPerPrice returns empty list for empty tasters`` () =
         let beers = [ makeBeer 1 "Lager" "BrewCo" 4.5 30.0 ]
-        let result = Results.correlationToAbvPrice beers [] []
+        let result = Results.correlationToAlcoholPerPrice beers [] []
         Assert.Empty(result)
 
     [<Fact>]
-    let ``correlationToAbvPrice is sorted by descending correlation`` () =
-        // Beer PricePerAbv = (Price/Volume)/(ABV/100)
-        // Beer1: (30/0.5)/(4.0/100) = 60/0.04 = 1500
-        // Beer2: (50/0.5)/(6.5/100) = 100/0.065 ≈ 1538
-        // Beer3: (70/0.5)/(9.0/100) = 140/0.09 ≈ 1556
+    let ``correlationToAlcoholPerPrice puts the taster who likes cheap alcohol first`` () =
+        // AlcoholPerPrice = ABV / (Price/Volume)
+        // Beer1: 4.0 / (70/0.5) ≈ 0.029  (expensive alcohol)
+        // Beer2: 6.5 / (50/0.5) = 0.065
+        // Beer3: 9.0 / (30/0.5) = 0.150  (cheap alcohol)
         let beers = [
-            makeBeer 1 "Lager" "BrewCo" 4.0 30.0
+            makeBeer 1 "Lager" "BrewCo" 4.0 70.0
             makeBeer 2 "IPA" "HopCo" 6.5 50.0
-            makeBeer 3 "Imperial" "StrCo" 9.0 70.0
+            makeBeer 3 "Imperial" "StrCo" 9.0 30.0
         ]
 
         let tasters = [
-            makeTaster "Alice" None
             makeTaster "Bob" None
+            makeTaster "Alice" None
         ]
 
-        // Alice scores positively correlated with PricePerAbv; Bob negatively
+        // Alice likes cheap alcohol; Bob likes expensive alcohol
         let scores = [
             makeScore 1 "Alice" (Some 3)
             makeScore 2 "Alice" (Some 6)
@@ -201,9 +201,64 @@ module CorrelationToAbvPriceTests =
             makeScore 3 "Bob" (Some 3)
         ]
 
-        let result = Results.correlationToAbvPrice beers tasters scores
+        let result = Results.correlationToAlcoholPerPrice beers tasters scores
         Assert.Equal(2, result.Length)
-        Assert.True(result[0].Value >= result[1].Value)
+        Assert.Equal("Alice", result[0].Name)
+        Assert.True(result[0].Value > 0.0)
+        Assert.Equal("Bob", result[1].Name)
+        Assert.True(result[1].Value < 0.0)
+
+    [<Fact>]
+    let ``correlationToAlcoholPerPrice is not NaN when an alcohol-free beer is included`` () =
+        let beers = [
+            makeBeer 1 "Alkoholfri" "BrewCo" 0.0 30.0
+            makeBeer 2 "Lager" "BrewCo" 4.5 30.0
+            makeBeer 3 "Imperial" "StrCo" 9.0 30.0
+        ]
+
+        let tasters = [
+            makeTaster "Alice" None
+            makeTaster "Bob" None
+        ]
+
+        let scores = [
+            makeScore 1 "Alice" (Some 2)
+            makeScore 2 "Alice" (Some 5)
+            makeScore 3 "Alice" (Some 8)
+            makeScore 1 "Bob" (Some 8)
+            makeScore 2 "Bob" (Some 5)
+            makeScore 3 "Bob" (Some 2)
+        ]
+
+        let result = Results.correlationToAlcoholPerPrice beers tasters scores
+        Assert.All(result, (fun r -> Assert.True(System.Double.IsFinite r.Value)))
+        Assert.Equal("Alice", result[0].Name)
+        Assert.Equal(1.0, result[0].Value, 6)
+        Assert.Equal(-1.0, result[1].Value, 6)
+
+    [<Fact>]
+    let ``correlationToAlcoholPerPrice is not dominated by a low-alcohol beer`` () =
+        // Same price for all beers, so alcohol per price follows ABV: 0.5, 4, 6, 9.
+        // With price per ABV the 0.5% beer would be ~10x the others and dominate the correlation.
+        let beers = [
+            makeBeer 1 "Lettøl" "BrewCo" 0.5 30.0
+            makeBeer 2 "Lager" "BrewCo" 4.0 30.0
+            makeBeer 3 "IPA" "HopCo" 6.0 30.0
+            makeBeer 4 "Imperial" "StrCo" 9.0 30.0
+        ]
+
+        let tasters = [ makeTaster "Alice" None ]
+
+        // Alice's scores follow alcohol per price exactly in order
+        let scores = [
+            makeScore 1 "Alice" (Some 2)
+            makeScore 2 "Alice" (Some 4)
+            makeScore 3 "Alice" (Some 6)
+            makeScore 4 "Alice" (Some 8)
+        ]
+
+        let result = Results.correlationToAlcoholPerPrice beers tasters scores
+        Assert.True(result[0].Value > 0.95)
 
 module CorrelationToAgeTests =
     [<Fact>]

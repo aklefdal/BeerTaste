@@ -189,12 +189,18 @@ module Results =
             ({ Name = t.Name; Value = correlation }: TasterResult))
         |> List.sortByDescending _.Value
 
-    // Correlation to price per ABV (fondest of inexpensive alcohol)
-    let correlationToAbvPrice (beers: Beer list) (tasters: Taster list) (scores: Score list) : TasterResult list =
-        let beerAbvPrice =
+    // Correlation to alcohol per price (fondest of inexpensive alcohol: positive = likes cheap alcohol).
+    // Uses alcohol per price rather than price per alcohol, so alcohol-free and low-alcohol beers
+    // stay finite and do not dominate the correlation.
+    let correlationToAlcoholPerPrice
+        (beers: Beer list)
+        (tasters: Taster list)
+        (scores: Score list)
+        : TasterResult list =
+        let beerAlcoholPerPrice =
             beers
             |> List.sortBy _.Id
-            |> List.map _.PricePerAbv
+            |> List.map _.AlcoholPerPrice
             |> List.toArray
 
         let scoresByTaster = scores |> List.groupBy _.TasterName |> Map.ofList
@@ -202,7 +208,7 @@ module Results =
         tasters
         |> List.map (fun t ->
             let tasterScores = lookupTasterScores scoresByTaster t.Name
-            let correlation = Seq.pearson tasterScores beerAbvPrice
+            let correlation = Seq.pearson tasterScores beerAlcoholPerPrice
             ({ Name = t.Name; Value = correlation }: TasterResult))
         |> List.sortByDescending _.Value
 

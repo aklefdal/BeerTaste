@@ -19,7 +19,7 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (resul
                 tr () {
                     th () { raw t.Rank }
                     th () { raw t.Taster }
-                    th (class' = "value") { raw t.CorrelationToPricePerABV }
+                    th (class' = "value") { raw t.LikesCheapAlcohol }
                 }
             }
 

@@ -29,25 +29,41 @@ module PricePerLiterTests =
 
         Assert.Equal(150.0, beer.PricePerLiter, 6)
 
-module PricePerAbvTests =
+module AlcoholPerPriceTests =
     [<Fact>]
-    let ``PricePerAbv equals PricePerLiter divided by ABV fraction`` () =
+    let ``AlcoholPerPrice equals ABV divided by PricePerLiter`` () =
         // makeBeer creates beer with Volume=0.5
         // PricePerLiter = 30.0/0.5 = 60.0
-        // PricePerAbv = 60.0 / (4.5/100) = 60.0 / 0.045 ≈ 1333.33
+        // AlcoholPerPrice = 4.5 / 60.0 = 0.075 (cl pure alcohol per unit of currency)
         let beer = makeBeer 1 "Lager" "BrewCo" 4.5 30.0
-        let expected = beer.PricePerLiter / (beer.ABV / 100.0)
-        Assert.Equal(expected, beer.PricePerAbv, 6)
+        Assert.Equal(0.075, beer.AlcoholPerPrice, 6)
 
     [<Fact>]
-    let ``PricePerAbv is higher for lower-ABV beer at same price`` () =
+    let ``AlcoholPerPrice is higher for stronger beer at same price`` () =
         let weakBeer = makeBeer 1 "Session" "BrewCo" 3.5 30.0
         let strongBeer = makeBeer 2 "IPA" "BrewCo" 7.0 30.0
-        // Same price, same volume → stronger beer has lower price-per-abv (better value per unit alcohol)
-        Assert.True(strongBeer.PricePerAbv < weakBeer.PricePerAbv)
+        Assert.True(strongBeer.AlcoholPerPrice > weakBeer.AlcoholPerPrice)
 
     [<Fact>]
-    let ``PricePerAbv is lower for same-ABV beer at lower price`` () =
+    let ``AlcoholPerPrice is higher for same-ABV beer at lower price`` () =
         let cheapBeer = makeBeer 1 "Basic" "BrewCo" 5.0 20.0
         let expensiveBeer = makeBeer 2 "Craft" "ArtCo" 5.0 50.0
-        Assert.True(cheapBeer.PricePerAbv < expensiveBeer.PricePerAbv)
+        Assert.True(cheapBeer.AlcoholPerPrice > expensiveBeer.AlcoholPerPrice)
+
+    [<Fact>]
+    let ``AlcoholPerPrice is zero for alcohol-free beer`` () =
+        let beer = makeBeer 1 "Alkoholfri" "BrewCo" 0.0 30.0
+        Assert.Equal(0.0, beer.AlcoholPerPrice)
+
+    [<Fact>]
+    let ``AlcoholPerPrice is small but finite for low-alcohol beer`` () =
+        let lowAlcohol = makeBeer 1 "Lettøl" "BrewCo" 0.5 30.0
+        let lager = makeBeer 2 "Lager" "BrewCo" 4.5 30.0
+        Assert.True(System.Double.IsFinite lowAlcohol.AlcoholPerPrice)
+        Assert.True(lowAlcohol.AlcoholPerPrice > 0.0)
+        Assert.True(lowAlcohol.AlcoholPerPrice < lager.AlcoholPerPrice)
+
+    [<Fact>]
+    let ``AlcoholPerPrice is zero for beer without price`` () =
+        let beer = makeBeer 1 "Free" "BrewCo" 4.5 0.0
+        Assert.Equal(0.0, beer.AlcoholPerPrice)

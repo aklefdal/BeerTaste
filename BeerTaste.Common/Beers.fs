@@ -5,7 +5,7 @@ open Azure.Data.Tables
 
 /// <summary>
 /// Represents a beer with all its properties including pricing and alcohol content.
-/// Includes computed properties for price per liter and price per ABV unit.
+/// Includes computed properties for price per liter and alcohol per price unit.
 /// </summary>
 type Beer = {
     /// Unique identifier for the beer within a tasting event
@@ -29,8 +29,14 @@ type Beer = {
 } with
     /// Calculated price per liter
     member this.PricePerLiter = this.Price / this.Volume
-    /// Calculated price per ABV unit (value for money metric)
-    member this.PricePerAbv = this.PricePerLiter / (this.ABV / 100.0)
+
+    /// Calculated centiliters of pure alcohol per unit of currency (value for money metric).
+    /// Always finite: alcohol-free beers give 0, and so does a beer without a price (to avoid dividing by zero).
+    member this.AlcoholPerPrice =
+        if this.PricePerLiter > 0.0 then
+            this.ABV / this.PricePerLiter
+        else
+            0.0
 
 /// <summary>
 /// Azure Table Storage operations for beer data.

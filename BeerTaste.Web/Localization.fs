@@ -55,7 +55,7 @@ type Translations = {
     Taster2: string
     Correlation: string
     CorrelationToABV: string
-    CorrelationToPricePerABV: string
+    LikesCheapAlcohol: string
     AgeCorrelation: string
 
     // Labels and actions
@@ -223,7 +223,7 @@ let englishTranslations: Translations = {
     Taster2 = "Taster 2"
     Correlation = "Correlation"
     CorrelationToABV = "Correlation to ABV"
-    CorrelationToPricePerABV = "Correlation to Price per ABV"
+    LikesCheapAlcohol = "Likes cheap alcohol"
     AgeCorrelation = "Age Correlation"
 
     // Labels and actions
@@ -410,7 +410,7 @@ let norwegianTranslations: Translations = {
     Taster2 = "Smaker 2"
     Correlation = "Korrelasjon"
     CorrelationToABV = "Korrelasjon til alkoholprosent"
-    CorrelationToPricePerABV = "Korrelasjon til pris per alkoholprosent"
+    LikesCheapAlcohol = "Liker billig alkohol"
     AgeCorrelation = "Alderskorrelasjon"
 
     // Labels and actions

@@ -191,7 +191,7 @@ dotnet fsi BeerTaste.Report.fsx
 - Id, Name, BeerType, Origin, Producer
 - ABV (alcohol by volume), Volume, Price, Packaging
 - Norwegian decimal format supported (comma separator)
-- Computed properties: PricePerLiter, PricePerAbv
+- Computed properties: PricePerLiter, AlcoholPerPrice
 
 ### Tasters (Excel "Tasters" worksheet)
 

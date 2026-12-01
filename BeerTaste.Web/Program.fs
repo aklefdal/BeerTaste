@@ -237,7 +237,7 @@ let cheapAlcohol (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let beers = dc.FetchBeers beerTasteGuid
         let tasters = dc.FetchTasters beerTasteGuid
         let scores = dc.FetchScores beerTasteGuid
-        let results = Results.correlationToAbvPrice beers tasters scores
+        let results = Results.correlationToAlcoholPerPrice beers tasters scores
 
         CheapAlcohol.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
