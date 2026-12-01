@@ -60,6 +60,14 @@ let firebaseScripts (firebaseConfig: FirebaseConfig option) (t: Translations) =
         }
     | _ -> Fragment() { () }
 
+/// Per-request values that every page using the shared layout needs.
+type PageContext = {
+    /// Firebase settings for the login widget (None = no login)
+    Firebase: FirebaseConfig option
+    /// True when the current user is an admin: shows the link to the event's admin dashboard
+    IsAdmin: bool
+}
+
 // Login widget placeholder (filled by JavaScript when Firebase is configured)
 let loginWidget (firebaseConfig: FirebaseConfig option) (t: Translations) : HtmlElement =
     if isFirebaseConfigured firebaseConfig then
@@ -67,12 +75,7 @@ let loginWidget (firebaseConfig: FirebaseConfig option) (t: Translations) : Html
     else
         span (id = "login-widget", style = "display: none;") { () }
 
-let topNavigation
-    (beerTasteGuid: string)
-    (t: Translations)
-    (currentLanguage: Language)
-    (firebaseConfig: FirebaseConfig option)
-    =
+let topNavigation (beerTasteGuid: string) (t: Translations) (currentLanguage: Language) (page: PageContext) =
     div (class' = "nav") {
         a (class' = "nav-button", href = $"/{beerTasteGuid}") {
             span (class' = "icon") { raw "🏠" }
@@ -84,8 +87,11 @@ let topNavigation
         a (class' = "nav-button", href = $"/{beerTasteGuid}/scores") { raw t.Scores }
         a (class' = "nav-button", href = $"/{beerTasteGuid}/results") { raw t.Results }
 
+        if page.IsAdmin then
+            a (class' = "nav-button", href = $"/{beerTasteGuid}/admin") { raw t.Admin }
+
         div (style = "float: right; display: flex; align-items: center; gap: 15px;") {
-            loginWidget firebaseConfig t
+            loginWidget page.Firebase t
 
             // Visually hidden label for accessibility (screen readers)
             label (for' = "language-selector", class' = "visually-hidden") { raw t.LanguageLabel }
@@ -106,7 +112,7 @@ let layout
     (pageTitle: string)
     (beerTasteGuid: string)
     (language: Language)
-    (firebaseConfig: FirebaseConfig option)
+    (page: PageContext)
     (content: HtmlElement list)
     =
     let t = getTranslations language
@@ -124,7 +130,7 @@ let layout
         }
 
         body () {
-            topNavigation beerTasteGuid t language firebaseConfig
+            topNavigation beerTasteGuid t language page
 
             for element in content do
                 element
@@ -144,6 +150,6 @@ let layout
             }
 
             // Firebase scripts (if configured)
-            firebaseScripts firebaseConfig t
+            firebaseScripts page.Firebase t
         }
     }

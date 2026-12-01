@@ -14,9 +14,9 @@ let workflow (args: string[]) =
         let! setup = args |> getConsoleSetup
         let beerTasteGuid = setupBeerTaste setup
         let! _beers = verifyBeers setup beerTasteGuid
-        let! tasters = verifyTasters setup beerTasteGuid
-        let! scores = fetchScoresFromAzure setup beerTasteGuid
-        showResults setup beerTasteGuid scores tasters
+        let! _tasters = verifyTasters setup beerTasteGuid
+        // Scoring, presenting and the results email are done on the web
+        AnsiConsole.MarkupLine($"[cyan]Run the tasting from the admin dashboard: {adminUrl setup beerTasteGuid}[/]")
     }
 
 [<EntryPoint>]

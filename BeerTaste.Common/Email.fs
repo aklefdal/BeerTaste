@@ -106,15 +106,6 @@ module Email =
                 return Error $"Failed to send email to {message.To |> maskEmail}: {ex.Message}"
         }
 
-    let isAdmin (message: EmailMessage) : bool =
-        [
-            "alf.kare@lefdal.cc"
-            "aklefdal@gmail.com"
-            "alf.kare.lefdal@aurum.no"
-            "alf.lefdal@sikri.no"
-        ]
-        |> List.contains (message.To.ToLower())
-
     let sendEmails
         (config: EmailConfiguration)
         (messages: EmailMessage list)
@@ -176,6 +167,15 @@ module Email =
             | false, _ -> None
         | _ -> None
 
+    /// Tasters who can get the results email: everyone with a non-blank email address.
+    /// Returns (taster, trimmed email) in the order of the input list.
+    let resultsRecipients (tasters: Taster list) : (Taster * string) list =
+        tasters
+        |> List.choose (fun taster ->
+            taster.Email
+            |> Option.filter (System.String.IsNullOrWhiteSpace >> not)
+            |> Option.map (fun email -> taster, email.Trim()))
+
     /// Tasters who can get their personal scoring link by email: they need both an email address and a token.
     /// Returns (taster, email, token) in the order of the input list.
     let scoringLinkRecipients (tasters: Taster list) : (Taster * string * string) list =
@@ -188,23 +188,3 @@ module Email =
             with
             | Some email, Some token -> Some(taster, email.Trim(), token)
             | _ -> None)
-
-    let createBeerTasteResultsEmail
-        (beerTasteName: string)
-        (resultsUrl: string)
-        (taster: Taster)
-        : EmailMessage option =
-        match taster.Email with
-        | None -> None
-        | Some email ->
-            Some {
-                To = email
-                ToName = taster.Name
-                Subject = $"Beer Tasting Results: {beerTasteName}"
-                Body =
-                    $"Hi {taster.Name},\n\n"
-                    + $"The results for the beer tasting event \"{beerTasteName}\" are now available!\n\n"
-                    + $"You can view the results at:\n{resultsUrl}\n\n"
-                    + "Thank you for participating!\n\n"
-                    + "Best regards,\nBeerTaste System"
-            }

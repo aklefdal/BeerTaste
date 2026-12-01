@@ -13,7 +13,7 @@ type ConsoleSetup = {
     ShortName: string
     ExcelFilePath: string
     TableStorage: BeerTasteTableStorage
-    EmailConfig: EmailConfiguration option
+    /// Base URL of the web app (`BeerTaste:ResultsBaseUrl`), only used to print the admin dashboard link
     ResultsBaseUrl: string
 }
 
@@ -51,49 +51,6 @@ let setupBeerTasteFolder (filesFolder: string) (shortName: string) : unit =
             AnsiConsole.MarkupLine($"[red]Warning: Template file not found at {templateFile}[/]")
     else
         AnsiConsole.MarkupLine($"[grey]Excel file already exists: {targetFile}[/]")
-
-let getEmailConfig (config: IConfigurationRoot) =
-    let smtpServer = config["BeerTaste:Smtp:Server"]
-    let smtpPortStr = config["BeerTaste:Smtp:Port"]
-    let smtpUsername = config["BeerTaste:Smtp:Username"]
-    let smtpPassword = config["BeerTaste:Smtp:Password"]
-    let fromEmail = config["BeerTaste:Smtp:FromEmail"]
-    let fromName = config["BeerTaste:Smtp:FromName"]
-
-    let emailSetupMissing =
-        String.IsNullOrWhiteSpace smtpServer
-        || String.IsNullOrWhiteSpace smtpPortStr
-        || String.IsNullOrWhiteSpace smtpUsername
-        || String.IsNullOrWhiteSpace smtpPassword
-        || String.IsNullOrWhiteSpace fromEmail
-
-    if emailSetupMissing then
-        AnsiConsole.MarkupLine("[grey]Email configuration not found or incomplete. Email sending will be disabled.[/]")
-
-        None
-    else
-        match Int32.TryParse(smtpPortStr) with
-        | (true, smtpPort) ->
-            AnsiConsole.MarkupLine("[grey]Email configuration loaded successfully.[/]")
-
-            let actualFromName =
-                if String.IsNullOrWhiteSpace fromName then
-                    fromEmail
-                else
-                    fromName
-
-            {
-                SmtpServer = smtpServer
-                SmtpPort = smtpPort
-                SmtpUsername = smtpUsername
-                SmtpPassword = smtpPassword
-                FromEmail = fromEmail
-                FromName = actualFromName
-            }
-            |> Some
-        | (false, _) ->
-            AnsiConsole.MarkupLine("[red]Invalid SMTP port number. Email sending will be disabled.[/]")
-            None
 
 let getResultsBaseUrl (config: IConfigurationRoot) =
     let configUrl = config["BeerTaste:ResultsBaseUrl"]
@@ -136,14 +93,12 @@ let getConsoleSetup (args: string[]) : ConsoleSetup option =
         setupBeerTasteFolder filesFolder shortName
 
         let excelFilePath = Path.Combine(filesFolder, shortName, $"{shortName}.xlsx")
-        let emailConfig = getEmailConfig config
         let resultsBaseUrl = getResultsBaseUrl config
 
         {
             ShortName = shortName
             ExcelFilePath = excelFilePath
             TableStorage = connStr |> BeerTasteTableStorage
-            EmailConfig = emailConfig
             ResultsBaseUrl = resultsBaseUrl
         }
         |> Some

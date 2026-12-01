@@ -1,16 +1,20 @@
 namespace BeerTaste.Common
 
-/// The scoring state of a beer tasting event: Setup -> Scoring -> Closed (and Closed -> Scoring on reopen).
+/// The scoring state of a beer tasting event: Setup -> Scoring -> Closed -> Presented
+/// (and Closed -> Scoring on reopen, Presented -> Closed when taken back).
 type ScoringState =
     | Setup
     | Scoring
     | Closed
+    | Presented
 
 /// An admin command that changes the scoring state of an event.
 type StateCommand =
     | Open
     | Finish
     | Reopen
+    | Present
+    | Unpresent
 
 /// Why a requested state transition was rejected.
 type TransitionError = InvalidTransition of from: ScoringState * command: StateCommand
@@ -27,27 +31,36 @@ module ScoringState =
         | Setup -> "Setup"
         | Scoring -> "Scoring"
         | Closed -> "Closed"
+        | Presented -> "Presented"
 
     let tryParse (value: string) : ScoringState option =
         match value with
         | "Setup" -> Some Setup
         | "Scoring" -> Some Scoring
         | "Closed" -> Some Closed
+        | "Presented" -> Some Presented
         | _ -> None
 
-    /// Applies a command to a state. Only Setup -> Scoring (Open), Scoring -> Closed (Finish)
-    /// and Closed -> Scoring (Reopen) are allowed.
+    /// Applies a command to a state. Only Setup -> Scoring (Open), Scoring -> Closed (Finish),
+    /// Closed -> Scoring (Reopen), Closed -> Presented (Present) and Presented -> Closed (Unpresent) are allowed.
     let transition (state: ScoringState) (command: StateCommand) : Result<ScoringState, TransitionError> =
         match state, command with
         | Setup, Open -> Ok Scoring
         | Scoring, Finish -> Ok Closed
         | Closed, Reopen -> Ok Scoring
+        | Closed, Present -> Ok Presented
+        | Presented, Unpresent -> Ok Closed
         | _ -> Error(InvalidTransition(state, command))
 
 module ScoreWrites =
     /// Tasters may only write while scoring is open. Admins may write while scoring is open or closed.
+    /// Nobody may write in Setup or Presented.
     let canWrite (actor: Actor) (state: ScoringState) : bool =
         match actor, state with
         | Actor.Taster, Scoring -> true
         | Actor.Admin, (Scoring | Closed) -> true
         | _ -> false
+
+module ResultsVisibility =
+    /// Results and the score table are shown to admins in every state, and to everyone once presented.
+    let canSee (isAdmin: bool) (state: ScoringState) : bool = isAdmin || state = Presented

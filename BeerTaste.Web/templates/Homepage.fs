@@ -4,7 +4,7 @@ open Oxpecker.ViewEngine
 open BeerTaste.Web.Localization
 open BeerTaste.Web.Templates.Layout
 
-let view (language: Language) (firebaseConfig: FirebaseConfig option) =
+let view (language: Language) (page: PageContext) =
     let t = getTranslations language
 
     html () {
@@ -54,7 +54,7 @@ let view (language: Language) (firebaseConfig: FirebaseConfig option) =
         body () {
             div (class' = "top-bar") {
                 // Login widget (reuse from Layout module)
-                loginWidget firebaseConfig t
+                loginWidget page.Firebase t
 
                 // Visually hidden label for accessibility (screen readers)
                 label (for' = "language-selector", class' = "visually-hidden") { raw t.LanguageLabel }
@@ -97,6 +97,6 @@ let view (language: Language) (firebaseConfig: FirebaseConfig option) =
             }
 
             // Firebase scripts (reuse from Layout module)
-            firebaseScripts firebaseConfig t
+            firebaseScripts page.Firebase t
         }
     }

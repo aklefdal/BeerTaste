@@ -9,6 +9,8 @@ open BeerTaste.Web.Templates.ScoringLayout
 
 type ScoringModel = {
     Token: string
+    /// The event, used for the results link once the results are presented
+    BeerTasteGuid: string
     EventName: string
     TasterName: string
     State: ScoringState
@@ -224,6 +226,14 @@ let view (language: Language) (antiforgery: HtmlElement) (model: ScoringModel) =
         with
         | Setup, _ -> setupContent t model
         | Closed, _ -> closedContent t model
+        | Presented, _ ->
+            closedContent t model
+            @ [
+                // The layout sends no referrer, so following this link does not reveal the token
+                div (class' = "pager") {
+                    a (class' = "next", href = $"/{model.BeerTasteGuid}/results") { t.SeeResults }
+                }
+            ]
         | Scoring, Some beer -> scoringContent t antiforgery model beer
         | Scoring, None -> setupContent t model
 

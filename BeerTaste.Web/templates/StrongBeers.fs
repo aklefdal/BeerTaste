@@ -6,15 +6,10 @@ open BeerTaste.Web.Templates.Layout
 open BeerTaste.Web.Templates.Navigation
 open BeerTaste.Web.Localization
 
-let view
-    (beerTasteGuid: string)
-    (language: Language)
-    (firebaseConfig: FirebaseConfig option)
-    (results: TasterResult list)
-    =
+let view (beerTasteGuid: string) (language: Language) (page: PageContext) (results: TasterResult list) =
     let t = getTranslations language
 
-    layout t.MostFondOfStrongBeers beerTasteGuid language firebaseConfig [
+    layout t.MostFondOfStrongBeers beerTasteGuid language page [
         h1 () { raw t.MostFondOfStrongBeers }
 
         renderNavigation beerTasteGuid t ResultPage.StrongBeers

@@ -21,7 +21,7 @@ environment variables (`BeerTaste__...`).
 | `BeerTaste:Firebase:ApiKey`, `BeerTaste:Firebase:AuthDomain` | no | Enables the login widget |
 | `BeerTaste:Firebase:ServiceAccountKeyPath` | no | Service account key (or use `GOOGLE_APPLICATION_CREDENTIALS`) |
 | `BeerTaste:AdminEmails` | no | Emails that may use the admin dashboard. Missing = nobody is admin |
-| `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail}` | no | SMTP for emailing tasters their scoring link from the dashboard (same keys as the Console). Missing = the dashboard says email is not configured |
+| `BeerTaste:Smtp:{Server,Port,Username,Password,FromEmail}` | no | SMTP for emailing tasters their scoring link and the results from the dashboard. Missing = the dashboard says email is not configured |
 | `BeerTaste:Smtp:FromName` | no | Sender name (defaults to `FromEmail`) |
 
 ### Admin emails
@@ -48,6 +48,26 @@ one taster at a time or all tasters with an email address (after a confirmation)
 and during scoring, and the email is written in the dashboard's language. In Azure App Service use the app settings
 `BeerTaste__Smtp__Server`, `BeerTaste__Smtp__Port`, `BeerTaste__Smtp__Username`, `BeerTaste__Smtp__Password`,
 `BeerTaste__Smtp__FromEmail` and `BeerTaste__Smtp__FromName`.
+
+## Running a tasting
+
+1. **Setup**: push beers and tasters with the Console. The dashboard (`/{guid}/admin`) shows taster links, QR
+   codes and "Send links by email". Admins see an "Admin" link to the dashboard on every event page.
+2. **Scoring**: "Open scoring". Tasters score on `/score/{token}`; the dashboard shows progress and lets the admin
+   correct scores.
+3. **Closed**: "Finish scoring" (asks for confirmation when scores are missing). Results and the score table are still
+   hidden from everyone but admins, so the admin can prepare. "Send test email to me" sends the results email to the
+   admin's own verified address.
+4. **Presented**: "Mark as presented" makes the results and the score table public, and enables "Send results email"
+   (to every taster with an email address, after a confirmation that also shows any earlier send). "Back to closed"
+   hides the results again. Nobody can change scores in this state.
+
+Results routes (`/{guid}/results`, `/{guid}/results/*`) and `/{guid}/scores` return a 403 "results not yet available"
+page to non-admins until the event is presented. Events created before scoring states existed count as presented.
+
+Admin actions: `POST /{guid}/admin/state` (`command` = `open`, `finish`, `reopen`, `present`, `unpresent`),
+`/admin/score`, `/admin/send-links`, `/admin/send-results` and `/admin/send-test`. All require an admin and a valid
+anti-forgery token.
 
 ## Scoring
 

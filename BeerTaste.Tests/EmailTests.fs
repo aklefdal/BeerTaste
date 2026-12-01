@@ -40,117 +40,6 @@ module MaskEmailTests =
         let result = Email.maskEmail "a@b@c"
         Assert.Equal("a@b@c", result)
 
-module IsAdminTests =
-    [<Fact>]
-    let ``isAdmin returns true for known admin email`` () =
-        let msg = {
-            To = "aklefdal@gmail.com"
-            ToName = "Alf"
-            Subject = "s"
-            Body = "b"
-        }
-
-        Assert.True(Email.isAdmin msg)
-
-    [<Fact>]
-    let ``isAdmin returns true for another admin email`` () =
-        let msg = {
-            To = "alf.kare@lefdal.cc"
-            ToName = "Alf"
-            Subject = "s"
-            Body = "b"
-        }
-
-        Assert.True(Email.isAdmin msg)
-
-    [<Fact>]
-    let ``isAdmin returns false for non-admin email`` () =
-        let msg = {
-            To = "beer@taster.com"
-            ToName = "Bob"
-            Subject = "s"
-            Body = "b"
-        }
-
-        Assert.False(Email.isAdmin msg)
-
-    [<Fact>]
-    let ``isAdmin is case-insensitive`` () =
-        let msg = {
-            To = "AKLEFDAL@GMAIL.COM"
-            ToName = "Alf"
-            Subject = "s"
-            Body = "b"
-        }
-
-        Assert.True(Email.isAdmin msg)
-
-module CreateBeerTasteResultsEmailTests =
-    let makeTasterWithEmail name email = {
-        Name = name
-        Email = Some email
-        BirthYear = None
-        Token = None
-    }
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail returns None when taster has no email`` () =
-        let taster = makeTaster "Alice" None
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://example.com" taster
-        Assert.True(result.IsNone)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail returns Some when taster has email`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://example.com" taster
-        Assert.True(result.IsSome)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail sets To field from taster email`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://example.com" taster
-        Assert.Equal("alice@example.com", result.Value.To)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail sets ToName from taster name`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://example.com" taster
-        Assert.Equal("Alice", result.Value.ToName)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail subject contains event name`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Sommersmaking 2025" "https://example.com" taster
-        Assert.Contains("Sommersmaking 2025", result.Value.Subject)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail body contains taster name`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://example.com" taster
-        Assert.Contains("Alice", result.Value.Body)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail body contains results URL`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://results.example.com/event" taster
-        Assert.Contains("https://results.example.com/event", result.Value.Body)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail body contains event name`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Sommersmaking 2025" "https://example.com" taster
-        Assert.Contains("Sommersmaking 2025", result.Value.Body)
-
-    [<Fact>]
-    let ``createBeerTasteResultsEmail body has no leading whitespace on lines`` () =
-        let taster = makeTasterWithEmail "Alice" "alice@example.com"
-        let result = Email.createBeerTasteResultsEmail "Ølsmaking" "https://example.com" taster
-        let lines = result.Value.Body.Split('\n')
-
-        for line in lines do
-            if line.Length > 0 then
-                Assert.False(System.Char.IsWhiteSpace(line[0]), $"Line starts with whitespace: '{line}'")
-
 module ConfigFromSettingsTests =
     [<Fact>]
     let ``configFromSettings returns config when all required settings are present`` () =
@@ -259,3 +148,42 @@ module TextToHtmlTests =
         let html = Email.textToHtml "First\r\n\r\nSecond"
         Assert.Contains("<p>First</p>", html)
         Assert.Contains("<p>Second</p>", html)
+
+module ResultsRecipientsTests =
+    let taster name email = {
+        Name = name
+        Email = email
+        BirthYear = None
+        Token = None
+    }
+
+    [<Fact>]
+    let ``resultsRecipients keeps tasters with an email address in order`` () =
+        let tasters = [
+            taster "Ola" (Some "ola@example.com")
+            taster "Kari" None
+            taster "Per" (Some "per@example.com")
+            taster "Nils" (Some "   ")
+        ]
+
+        let recipients =
+            Email.resultsRecipients tasters
+            |> List.map (fun (t, email) -> t.Name, email)
+
+        Assert.Equal<(string * string) list>(
+            [
+                "Ola", "ola@example.com"
+                "Per", "per@example.com"
+            ],
+            recipients
+        )
+
+    [<Fact>]
+    let ``resultsRecipients does not need a token and trims the email`` () =
+        let _, email =
+            Email.resultsRecipients [
+                taster "Ola" (Some " ola@example.com ")
+            ]
+            |> List.exactlyOne
+
+        Assert.Equal("ola@example.com", email)

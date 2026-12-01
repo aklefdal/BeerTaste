@@ -8,7 +8,7 @@ open BeerTaste.Web.Localization
 let view
     (beerTasteGuid: string)
     (language: Language)
-    (firebaseConfig: FirebaseConfig option)
+    (page: PageContext)
     (beers: Beer list)
     (tasters: Taster list)
     (scores: Score list)
@@ -21,7 +21,7 @@ let view
         |> List.map (fun s -> (s.BeerId, s.TasterName), s.ScoreValue)
         |> Map.ofList
 
-    layout t.Scores beerTasteGuid language firebaseConfig [
+    layout t.Scores beerTasteGuid language page [
         h1 () { raw t.Scores }
 
         table () {

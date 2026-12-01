@@ -126,44 +126,77 @@ let getEmailConfig (config: IConfiguration) : EmailConfiguration option =
         (setting "FromEmail")
         (setting "FromName")
 
-let homepage (firebaseConfig: FirebaseConfig option) : EndpointHandler =
+/// Values every page needs, registered as a singleton at startup.
+type PageSettings = {
+    Firebase: FirebaseConfig option
+    AdminEmails: string list
+}
+
+/// The page context for the current request: Firebase settings and whether the current user is an admin.
+/// This is the one place that decides admin status for page rendering and the admin gate.
+let pageContext (ctx: HttpContext) : Layout.PageContext =
+    let settings = ctx.RequestServices.GetRequiredService<PageSettings>()
+
+    {
+        Firebase = settings.Firebase
+        IsAdmin =
+            getCurrentUser ctx
+            |> Option.exists (Users.isAdmin settings.AdminEmails)
+    }
+
+/// Results pages and the score table are shown to admins in every state and to everyone else only when the
+/// event is Presented; otherwise a "not available yet" page with status 403. `no-store` on both outcomes, so a
+/// browser never shows stale results or a stale "not available" page. Unknown events fall through to the handler.
+let requireResultsVisible (dc: DataCache) (beerTasteGuid: string) (handler: EndpointHandler) : EndpointHandler =
+    fun ctx ->
+        ctx.Response.Headers.CacheControl <- "no-store"
+        let page = pageContext ctx
+
+        match dc.FetchBeerTaste beerTasteGuid with
+        | Some beerTaste when not (ResultsVisibility.canSee page.IsAdmin beerTaste.ScoringState) ->
+            ctx.SetStatusCode StatusCodes.Status403Forbidden
+            ctx.WriteHtmlView(ResultsIndex.notAvailableView beerTasteGuid (getLanguage ctx) page)
+        | _ -> handler ctx
+
+let homepage: EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
 
-        Homepage.view language firebaseConfig |> htmlView
-        <| ctx
-
-let resultsIndex (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
-    fun ctx ->
-        let language = getLanguage ctx
-
-        ResultsIndex.view beerTasteGuid language firebaseConfig
+        Homepage.view language (pageContext ctx)
         |> htmlView
         <| ctx
 
-let bestBeers (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let resultsIndex (beerTasteGuid: string) : EndpointHandler =
+    fun ctx ->
+        let language = getLanguage ctx
+
+        ResultsIndex.view beerTasteGuid language (pageContext ctx)
+        |> htmlView
+        <| ctx
+
+let bestBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.beerAverages beers scores
 
-        BestBeers.view beerTasteGuid language firebaseConfig results
+        BestBeers.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let controversial (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let controversial (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.beerStandardDeviations beers scores
 
-        Controversial.view beerTasteGuid language firebaseConfig results
+        Controversial.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let deviant (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let deviant (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
@@ -171,22 +204,22 @@ let deviant (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGu
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAverages beers tasters scores
 
-        Deviant.view beerTasteGuid language firebaseConfig results
+        Deviant.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let similar (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let similar (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let tasters = dc.FetchTasters beerTasteGuid
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationBetweenTasters tasters scores
 
-        Similar.view beerTasteGuid language firebaseConfig results
+        Similar.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let strongBeers (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let strongBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
@@ -194,11 +227,11 @@ let strongBeers (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTas
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAbv beers tasters scores
 
-        StrongBeers.view beerTasteGuid language firebaseConfig results
+        StrongBeers.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let cheapAlcohol (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let cheapAlcohol (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
@@ -206,11 +239,11 @@ let cheapAlcohol (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTa
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAbvPrice beers tasters scores
 
-        CheapAlcohol.view beerTasteGuid language firebaseConfig results
+        CheapAlcohol.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let oldManBeers (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let oldManBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
@@ -218,46 +251,46 @@ let oldManBeers (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTas
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAge beers tasters scores
 
-        OldManBeers.view beerTasteGuid language firebaseConfig results
+        OldManBeers.view beerTasteGuid language (pageContext ctx) results
         |> htmlView
         <| ctx
 
-let beersView (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let beersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
 
-        BeersView.view beerTasteGuid language firebaseConfig beers
+        BeersView.view beerTasteGuid language (pageContext ctx) beers
         |> htmlView
         <| ctx
 
-let tastersView (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let tastersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let tasters = dc.FetchTasters beerTasteGuid
 
-        TastersView.view beerTasteGuid language firebaseConfig tasters
+        TastersView.view beerTasteGuid language (pageContext ctx) tasters
         |> htmlView
         <| ctx
 
-let scoresView (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let scoresView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
         let beers = dc.FetchBeers beerTasteGuid
         let tasters = dc.FetchTasters beerTasteGuid
         let scores = dc.FetchScores beerTasteGuid
 
-        ScoresView.view beerTasteGuid language firebaseConfig beers tasters scores
+        ScoresView.view beerTasteGuid language (pageContext ctx) beers tasters scores
         |> htmlView
         <| ctx
 
-let beerTasteView (dc: DataCache) (firebaseConfig: FirebaseConfig option) (beerTasteGuid: string) : EndpointHandler =
+let beerTasteView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
 
         match dc.FetchBeerTaste beerTasteGuid with
         | Some beerTaste ->
-            BeerTasteView.view beerTaste language firebaseConfig
+            BeerTasteView.view beerTaste language (pageContext ctx)
             |> htmlView
             <| ctx
         | None -> "BeerTaste not found" |> notFound <| ctx
@@ -440,6 +473,7 @@ let scoringPage (dc: DataCache) (storage: BeerTasteTableStorage) (token: string)
 
                 let model: ScoringView.ScoringModel = {
                     Token = token
+                    BeerTasteGuid = beerTasteGuid
                     EventName = beerTaste.ShortName
                     TasterName = tasterName
                     State = beerTaste.ScoringState
@@ -484,7 +518,8 @@ let postScore (dc: DataCache) (storage: BeerTasteTableStorage) (token: string) :
                         // Nothing is stored. Without JS, the page itself explains that scoring is not open.
                         let message =
                             match beerTaste.ScoringState with
-                            | Closed -> t.ScoringFinished
+                            | Closed
+                            | Presented -> t.ScoringFinished
                             | _ -> t.ScoringNotStarted
 
                         if json then
@@ -543,12 +578,7 @@ let postScore (dc: DataCache) (storage: BeerTasteTableStorage) (token: string) :
 // ---------------------------------------------------------------------------
 
 /// Runs the handler only for a logged-in admin. Not logged in -> 401 login prompt, not admin -> 403.
-let requireAdmin
-    (adminEmails: string list)
-    (firebaseConfig: FirebaseConfig option)
-    (beerTasteGuid: string)
-    (handler: User -> EndpointHandler)
-    : EndpointHandler =
+let requireAdmin (beerTasteGuid: string) (handler: User -> EndpointHandler) : EndpointHandler =
     fun ctx ->
         setNoLeakHeaders ctx
         let language = getLanguage ctx
@@ -559,10 +589,10 @@ let requireAdmin
             match getCurrentUser ctx with
             | None ->
                 ctx.SetStatusCode StatusCodes.Status401Unauthorized
-                ctx.WriteHtmlView(AdminView.loginRequiredView beerTasteGuid language firebaseConfig)
-            | Some user when not (Users.isAdmin adminEmails user) ->
+                ctx.WriteHtmlView(AdminView.loginRequiredView beerTasteGuid language (pageContext ctx))
+            | Some _ when not (pageContext ctx).IsAdmin ->
                 ctx.SetStatusCode StatusCodes.Status403Forbidden
-                ctx.WriteHtmlView(AdminView.forbiddenView beerTasteGuid language firebaseConfig)
+                ctx.WriteHtmlView(AdminView.forbiddenView beerTasteGuid language (pageContext ctx))
             | Some user -> handler user ctx
 
 let private noticeText (t: Translations) (code: string) : string option =
@@ -572,16 +602,22 @@ let private noticeText (t: Translations) (code: string) : string option =
     | "invalidtransition" -> Some t.InvalidTransition
     | "invalidscore" -> Some t.InvalidScore
     | "locked" -> Some t.ScoresLockedInSetup
+    | "presentedlocked" -> Some t.ScoresLockedWhenPresented
     | "unknown" -> Some t.UnknownBeerOrTaster
     | "emailnotconfigured" -> Some t.EmailNotConfigured
     | "linksclosed" -> Some t.LinksNotSentWhenClosed
     | "noemail" -> Some t.NoTastersWithEmail
+    | "resultsnotpresented" -> Some t.ResultsEmailNeedsPresented
+    | "testnotclosed" -> Some t.TestEmailNeedsClosed
+    | "testsent" -> Some t.TestEmailSent
+    | "testfailed" -> Some t.TestEmailFailed
+    | "noverifiedemail" -> Some t.NoVerifiedEmail
     | _ -> None
 
-/// Notice from the query string. "linkssent" carries its numbers in `sent` and `failed` (comma-separated names).
+/// Notice from the query string. "linkssent" and "resultssent" carry their numbers in `sent` and `failed`
+/// (comma-separated names).
 let private noticeFromQuery (t: Translations) (ctx: HttpContext) : string option =
-    match ctx.Request.Query["notice"].ToString() with
-    | "linkssent" ->
+    let sentAndFailed () =
         let sent =
             ctx.Request.Query["sent"].ToString()
             |> tryParseInt
@@ -591,28 +627,26 @@ let private noticeFromQuery (t: Translations) (ctx: HttpContext) : string option
             ctx.Request.Query["failed"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)
             |> List.ofArray
 
-        Some(t.LinksSent sent failed)
+        sent, failed
+
+    match ctx.Request.Query["notice"].ToString() with
+    | "linkssent" -> Some(sentAndFailed () ||> t.LinksSent)
+    | "resultssent" -> Some(sentAndFailed () ||> t.ResultsSent)
     | code -> noticeText t code
 
-let private adminMessage
-    (ctx: HttpContext)
-    (firebaseConfig: FirebaseConfig option)
-    (beerTasteGuid: string)
-    (status: int)
-    (message: string)
-    : Task =
+let private adminMessage (ctx: HttpContext) (beerTasteGuid: string) (status: int) (message: string) : Task =
     ctx.SetStatusCode status
-    ctx.WriteHtmlView(AdminView.messageView beerTasteGuid (getLanguage ctx) firebaseConfig message)
+    ctx.WriteHtmlView(AdminView.messageView beerTasteGuid (getLanguage ctx) (pageContext ctx) message)
 
 /// Renders the dashboard from fresh storage data (no cache).
 let private renderAdmin
     (ctx: HttpContext)
     (storage: BeerTasteTableStorage)
-    (firebaseConfig: FirebaseConfig option)
     (beerTaste: BeerTaste)
     (notice: string option)
     (confirmFinishMissing: int option)
     (confirmSendLinks: (int * string list) option)
+    (confirmSendResults: (int * string list) option)
     : Task =
     let language = getLanguage ctx
     let guid = beerTaste.BeerTasteGuid
@@ -628,56 +662,42 @@ let private renderAdmin
         QrSvg = QrCode.svg
         EmailEnabled = ctx.RequestServices.GetRequiredService<WebEmail>().Config.IsSome
         ConfirmSendLinks = confirmSendLinks
+        ConfirmSendResults = confirmSendResults
     }
 
-    ctx.WriteHtmlView(AdminView.view language firebaseConfig (fun () -> FormHelpers.antiforgeryInput ctx) model)
+    ctx.WriteHtmlView(AdminView.view language (pageContext ctx) (fun () -> FormHelpers.antiforgeryInput ctx) model)
 
-let adminPage
-    (storage: BeerTasteTableStorage)
-    (firebaseConfig: FirebaseConfig option)
-    (adminEmails: string list)
-    (beerTasteGuid: string)
-    : EndpointHandler =
-    requireAdmin adminEmails firebaseConfig beerTasteGuid (fun _ ctx ->
+let adminPage (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    requireAdmin beerTasteGuid (fun _ ctx ->
         let t = getTranslations (getLanguage ctx)
 
         match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
-        | None -> adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
-        | Some beerTaste -> renderAdmin ctx storage firebaseConfig beerTaste (noticeFromQuery t ctx) None None)
+        | None -> adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
+        | Some beerTaste -> renderAdmin ctx storage beerTaste (noticeFromQuery t ctx) None None None)
 
 /// Common start of admin POSTs: admin check, anti-forgery and event lookup.
 let private adminPost
     (storage: BeerTasteTableStorage)
-    (firebaseConfig: FirebaseConfig option)
-    (adminEmails: string list)
     (beerTasteGuid: string)
     (handler: BeerTaste -> IFormCollection -> HttpContext -> Task)
     : EndpointHandler =
-    requireAdmin adminEmails firebaseConfig beerTasteGuid (fun _ ctx ->
+    requireAdmin beerTasteGuid (fun _ ctx ->
         task {
             let t = getTranslations (getLanguage ctx)
 
             match! FormHelpers.validateAntiforgery ctx with
-            | Error _ ->
-                return! adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status400BadRequest t.RequestRejected
+            | Error _ -> return! adminMessage ctx beerTasteGuid StatusCodes.Status400BadRequest t.RequestRejected
             | Ok() ->
                 match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
-                | None ->
-                    return! adminMessage ctx firebaseConfig beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
+                | None -> return! adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
                 | Some beerTaste ->
                     let! form = ctx.Request.ReadFormAsync()
                     return! handler beerTaste form ctx
         }
         :> Task)
 
-let postAdminState
-    (dc: DataCache)
-    (storage: BeerTasteTableStorage)
-    (firebaseConfig: FirebaseConfig option)
-    (adminEmails: string list)
-    (beerTasteGuid: string)
-    : EndpointHandler =
-    adminPost storage firebaseConfig adminEmails beerTasteGuid (fun beerTaste form ctx ->
+let postAdminState (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
         task {
             let adminUrl = $"/{beerTasteGuid}/admin"
 
@@ -694,6 +714,8 @@ let postAdminState
                 | "open" -> Some Open
                 | "finish" -> Some Finish
                 | "reopen" -> Some Reopen
+                | "present" -> Some Present
+                | "unpresent" -> Some Unpresent
                 | _ -> None
 
             match
@@ -721,20 +743,14 @@ let postAdminState
                         (Scores.fetchScores storage beerTasteGuid)
 
                 if missing > 0 && formValue form "confirm" <> "yes" then
-                    return! renderAdmin ctx storage firebaseConfig beerTaste None (Some missing) None
+                    return! renderAdmin ctx storage beerTaste None (Some missing) None None
                 else
                     return! changeState newState
             | Some(_, Ok newState) -> return! changeState newState
         })
 
-let postAdminScore
-    (dc: DataCache)
-    (storage: BeerTasteTableStorage)
-    (firebaseConfig: FirebaseConfig option)
-    (adminEmails: string list)
-    (beerTasteGuid: string)
-    : EndpointHandler =
-    adminPost storage firebaseConfig adminEmails beerTasteGuid (fun beerTaste form ctx ->
+let postAdminScore (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
         task {
             let adminUrl = $"/{beerTasteGuid}/admin"
 
@@ -742,7 +758,13 @@ let postAdminScore
                 seeOther $"{adminUrl}?notice={code}" ctx
 
             if not (ScoreWrites.canWrite Actor.Admin beerTaste.ScoringState) then
-                return! withNotice "locked"
+                return!
+                    withNotice (
+                        if beerTaste.ScoringState = Presented then
+                            "presentedlocked"
+                        else
+                            "locked"
+                    )
             else
                 let tasterName = formValue form "tasterName"
 
@@ -775,15 +797,53 @@ let postAdminScore
                         return! seeOther $"{adminUrl}#beer-{id}" ctx
         })
 
+/// Sends the messages over one SMTP connection and returns (number sent, names of recipients that failed).
+/// Failures are logged; a connection or login failure means nothing was sent.
+let private sendAndReport
+    (ctx: HttpContext)
+    (emailConfig: EmailConfiguration)
+    (what: string)
+    (messages: EmailMessage list)
+    : Task<int * string list> =
+    task {
+        let logger = ctx.GetLogger()
+
+        let! results =
+            task {
+                try
+                    return! Email.sendEmails emailConfig messages
+                with ex ->
+                    logger.LogError(ex, "Could not connect to the SMTP server to send {What}", what)
+
+                    return
+                        messages
+                        |> List.map (fun m -> m, Error ex.Message)
+            }
+
+        let failed =
+            results
+            |> List.choose (fun (message, result) ->
+                match result with
+                | Ok() -> None
+                | Error error ->
+                    logger.LogWarning("Email ({What}) failed: {Error}", what, error)
+                    Some message.ToName)
+
+        return results.Length - failed.Length, failed
+    }
+
+/// Names of the selected tasters that are not among the recipients (no usable email address).
+let private namesWithoutEmail (selected: Taster list) (recipientNames: string list) : string list =
+    let names = Set.ofList recipientNames
+
+    selected
+    |> List.map _.Name
+    |> List.filter (names.Contains >> not)
+
 /// Sends tasters their personal scoring link by email. Form: taster = name (one taster, sent at once) or
 /// empty (all tasters with an email address, after a confirmation step). Only in Setup and Scoring.
-let postAdminSendLinks
-    (storage: BeerTasteTableStorage)
-    (firebaseConfig: FirebaseConfig option)
-    (adminEmails: string list)
-    (beerTasteGuid: string)
-    : EndpointHandler =
-    adminPost storage firebaseConfig adminEmails beerTasteGuid (fun beerTaste form ctx ->
+let postAdminSendLinks (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
         task {
             let t = getTranslations (getLanguage ctx)
             let adminUrl = $"/{beerTasteGuid}/admin"
@@ -808,30 +868,14 @@ let postAdminSendLinks
 
                 let recipients = Email.scoringLinkRecipients selected
 
-                let withoutEmail =
-                    let names =
-                        recipients
-                        |> List.map (fun (t, _, _) -> t.Name)
-                        |> Set.ofList
-
-                    selected
-                    |> List.map _.Name
-                    |> List.filter (names.Contains >> not)
+                let withoutEmail = namesWithoutEmail selected (recipients |> List.map (fun (t, _, _) -> t.Name))
 
                 if selected.IsEmpty then
                     return! withNotice "unknown"
                 elif recipients.IsEmpty then
                     return! withNotice "noemail"
                 elif sendToAll && formValue form "confirm" <> "yes" then
-                    return!
-                        renderAdmin
-                            ctx
-                            storage
-                            firebaseConfig
-                            beerTaste
-                            None
-                            None
-                            (Some(recipients.Length, withoutEmail))
+                    return! renderAdmin ctx storage beerTaste None None (Some(recipients.Length, withoutEmail)) None
                 else
                     let messages =
                         recipients
@@ -843,63 +887,121 @@ let postAdminSendLinks
                                 t.ScoringLinkEmailBody taster.Name beerTaste.ShortName $"{baseUrl ctx}/score/{token}"
                         })
 
-                    let logger = ctx.GetLogger()
-
-                    // A connection or login failure means nothing was sent
-                    let! results =
-                        task {
-                            try
-                                return! Email.sendEmails emailConfig messages
-                            with ex ->
-                                logger.LogError(ex, "Could not connect to the SMTP server to send taster links")
-
-                                return
-                                    messages
-                                    |> List.map (fun m -> m, Error ex.Message)
-                        }
-
-                    let failed =
-                        results
-                        |> List.choose (fun (message, result) ->
-                            match result with
-                            | Ok() -> None
-                            | Error error ->
-                                logger.LogWarning("Taster link email failed: {Error}", error)
-                                Some message.ToName)
-
-                    let sent = results.Length - failed.Length
+                    let! sent, failed = sendAndReport ctx emailConfig "taster links" messages
                     let failedParam = Uri.EscapeDataString(String.concat "," failed)
                     return! seeOther $"{adminUrl}?notice=linkssent&sent={sent}&failed={failedParam}#taster-links" ctx
         })
 
-let endpoints dc storage firebaseConfig adminEmails = [
-    GET [
-        route "/" <| homepage firebaseConfig
-        route "/auth/me" getAuthMe
-        routef "/score/{%s}" (scoringPage dc storage)
-        routef "/{%s}/admin" (adminPage storage firebaseConfig adminEmails)
-        routef "/{%s}/results" (resultsIndex firebaseConfig)
-        routef "/{%s}/results/bestbeers" (bestBeers dc firebaseConfig)
-        routef "/{%s}/results/controversial" (controversial dc firebaseConfig)
-        routef "/{%s}/results/deviant" (deviant dc firebaseConfig)
-        routef "/{%s}/results/strongbeers" (strongBeers dc firebaseConfig)
-        routef "/{%s}/results/similar" (similar dc firebaseConfig)
-        routef "/{%s}/results/cheapalcohol" (cheapAlcohol dc firebaseConfig)
-        routef "/{%s}/results/oldmanbeers" (oldManBeers dc firebaseConfig)
-        routef "/{%s}/beers" (beersView dc firebaseConfig)
-        routef "/{%s}/tasters" (tastersView dc firebaseConfig)
-        routef "/{%s}/scores" (scoresView dc firebaseConfig)
-        routef "/{%s}" (beerTasteView dc firebaseConfig)
+/// Sends the results email to every taster with an email address, after a confirmation step. Only in Presented.
+/// Records when it was sent and to how many when at least one email was sent.
+let postAdminSendResults (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let t = getTranslations (getLanguage ctx)
+            let adminUrl = $"/{beerTasteGuid}/admin"
+
+            let withNotice code =
+                seeOther $"{adminUrl}?notice={code}#results-email" ctx
+
+            match ctx.RequestServices.GetRequiredService<WebEmail>().Config with
+            | None -> return! withNotice "emailnotconfigured"
+            | Some _ when not (AdminView.canSendResults beerTaste.ScoringState) ->
+                return! withNotice "resultsnotpresented"
+            | Some emailConfig ->
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
+                let recipients = Email.resultsRecipients tasters
+                let withoutEmail = namesWithoutEmail tasters (recipients |> List.map (fun (t, _) -> t.Name))
+
+                if recipients.IsEmpty then
+                    return! withNotice "noemail"
+                elif formValue form "confirm" <> "yes" then
+                    return! renderAdmin ctx storage beerTaste None None None (Some(recipients.Length, withoutEmail))
+                else
+                    let resultsUrl = $"{baseUrl ctx}/{beerTasteGuid}/results"
+
+                    let messages =
+                        recipients
+                        |> List.map (fun (taster, email) -> {
+                            To = email
+                            ToName = taster.Name
+                            Subject = t.ResultsEmailSubject beerTaste.ShortName
+                            Body = t.ResultsEmailBody taster.Name beerTaste.ShortName resultsUrl
+                        })
+
+                    let! sent, failed = sendAndReport ctx emailConfig "results" messages
+
+                    if sent > 0 then
+                        BeerTasteStorage.recordResultsSent storage beerTaste DateTimeOffset.UtcNow sent
+                        dc.Invalidate beerTasteGuid
+
+                    let failedParam = Uri.EscapeDataString(String.concat "," failed)
+
+                    return!
+                        seeOther $"{adminUrl}?notice=resultssent&sent={sent}&failed={failedParam}#results-email" ctx
+        })
+
+/// Sends the results email only to the logged-in admin's verified email address. Not recorded.
+/// Allowed when scoring is finished (Closed or Presented).
+let postAdminSendTest (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste _ ctx ->
+        task {
+            let t = getTranslations (getLanguage ctx)
+            let adminUrl = $"/{beerTasteGuid}/admin"
+
+            let withNotice code =
+                seeOther $"{adminUrl}?notice={code}#results-email" ctx
+
+            match ctx.RequestServices.GetRequiredService<WebEmail>().Config, getCurrentUser ctx with
+            | None, _ -> return! withNotice "emailnotconfigured"
+            | Some _, _ when not (AdminView.canSendTest beerTaste.ScoringState) -> return! withNotice "testnotclosed"
+            | Some emailConfig, Some({ Email = Some email } as user) ->
+                let message = {
+                    To = email
+                    ToName = user.Name
+                    Subject = t.ResultsEmailSubject beerTaste.ShortName
+                    Body = t.ResultsEmailBody user.Name beerTaste.ShortName $"{baseUrl ctx}/{beerTasteGuid}/results"
+                }
+
+                let! sent, _ = sendAndReport ctx emailConfig "test results" [ message ]
+                return! withNotice (if sent = 1 then "testsent" else "testfailed")
+            | Some _, _ -> return! withNotice "noverifiedemail"
+        })
+
+let endpoints (dc: DataCache) storage =
+    // Results pages and the score table are hidden from non-admins until the event is presented
+    let resultsGate (handler: string -> EndpointHandler) (beerTasteGuid: string) =
+        requireResultsVisible dc beerTasteGuid (handler beerTasteGuid)
+
+    [
+        GET [
+            route "/" homepage
+            route "/auth/me" getAuthMe
+            routef "/score/{%s}" (scoringPage dc storage)
+            routef "/{%s}/admin" (adminPage storage)
+            routef "/{%s}/results" (resultsGate resultsIndex)
+            routef "/{%s}/results/bestbeers" (resultsGate (bestBeers dc))
+            routef "/{%s}/results/controversial" (resultsGate (controversial dc))
+            routef "/{%s}/results/deviant" (resultsGate (deviant dc))
+            routef "/{%s}/results/strongbeers" (resultsGate (strongBeers dc))
+            routef "/{%s}/results/similar" (resultsGate (similar dc))
+            routef "/{%s}/results/cheapalcohol" (resultsGate (cheapAlcohol dc))
+            routef "/{%s}/results/oldmanbeers" (resultsGate (oldManBeers dc))
+            routef "/{%s}/beers" (beersView dc)
+            routef "/{%s}/tasters" (tastersView dc)
+            routef "/{%s}/scores" (resultsGate (scoresView dc))
+            routef "/{%s}" (beerTasteView dc)
+        ]
+        POST [
+            route "/auth/session" postAuthSession
+            route "/auth/logout" postAuthLogout
+            routef "/score/{%s}" (postScore dc storage)
+            routef "/{%s}/admin/state" (postAdminState dc storage)
+            routef "/{%s}/admin/score" (postAdminScore dc storage)
+            routef "/{%s}/admin/send-links" (postAdminSendLinks storage)
+            routef "/{%s}/admin/send-results" (postAdminSendResults dc storage)
+            routef "/{%s}/admin/send-test" (postAdminSendTest storage)
+        ]
     ]
-    POST [
-        route "/auth/session" postAuthSession
-        route "/auth/logout" postAuthLogout
-        routef "/score/{%s}" (postScore dc storage)
-        routef "/{%s}/admin/state" (postAdminState dc storage firebaseConfig adminEmails)
-        routef "/{%s}/admin/score" (postAdminScore dc storage firebaseConfig adminEmails)
-        routef "/{%s}/admin/send-links" (postAdminSendLinks storage firebaseConfig adminEmails)
-    ]
-]
 
 let errorView errorCode (errorText: string) (language: Language) =
     let t = getTranslations language
@@ -939,7 +1041,7 @@ let errorHandler (ctx: HttpContext) (next: RequestDelegate) : Task =
             return! ctx.WriteHtmlView(errorView 500 (string ex) language)
     }
 
-let configureApp (appBuilder: WebApplication) (dc: DataCache) storage firebaseConfig adminEmails =
+let configureApp (appBuilder: WebApplication) (dc: DataCache) storage =
     appBuilder
         .Use(errorHandler)
         .UseResponseCompression()
@@ -947,7 +1049,7 @@ let configureApp (appBuilder: WebApplication) (dc: DataCache) storage firebaseCo
         .Use(Func<HttpContext, RequestDelegate, Task>(fun ctx next -> sessionAuthMiddleware next ctx))
         .UseRouting()
         .UseAntiforgery()
-        .UseOxpecker(endpoints dc storage firebaseConfig adminEmails)
+        .UseOxpecker(endpoints dc storage)
     |> ignore
 
 [<EntryPoint>]
@@ -981,6 +1083,12 @@ let main args =
             .AddAntiforgery()
             .AddSingleton(storage)
             .AddSingleton({ Config = getEmailConfig config })
+            .AddSingleton(
+                {
+                    Firebase = getFirebaseConfig config
+                    AdminEmails = getAdminEmails config
+                }
+            )
         |> ignore
 
         FirebaseAuth.initialize config
@@ -988,15 +1096,15 @@ let main args =
         let app = builder.Build()
         let cache = app.Services.GetRequiredService<IMemoryCache>()
         let dc = DataCache(storage, cache)
-        let firebaseConfig = getFirebaseConfig config
-        let adminEmails = getAdminEmails config
 
-        if adminEmails.IsEmpty then
+        if app.Services.GetRequiredService<PageSettings>().AdminEmails.IsEmpty then
             app.Logger.LogWarning("No 'BeerTaste:AdminEmails' configured: nobody can use the admin dashboard")
 
         if app.Services.GetRequiredService<WebEmail>().Config.IsNone then
-            app.Logger.LogWarning("No complete 'BeerTaste:Smtp' configuration: taster links cannot be sent by email")
+            app.Logger.LogWarning(
+                "No complete 'BeerTaste:Smtp' configuration: taster links and the results email cannot be sent"
+            )
 
-        configureApp app dc storage firebaseConfig adminEmails
+        configureApp app dc storage
         app.Run()
         0

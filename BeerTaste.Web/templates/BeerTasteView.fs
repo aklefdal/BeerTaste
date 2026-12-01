@@ -5,10 +5,10 @@ open BeerTaste.Common
 open BeerTaste.Web.Templates.Layout
 open BeerTaste.Web.Localization
 
-let view (beerTaste: BeerTaste) (language: Language) (firebaseConfig: FirebaseConfig option) =
+let view (beerTaste: BeerTaste) (language: Language) (page: PageContext) =
     let t = getTranslations language
 
-    layout beerTaste.ShortName beerTaste.BeerTasteGuid language firebaseConfig [
+    layout beerTaste.ShortName beerTaste.BeerTasteGuid language page [
         h1 () { raw beerTaste.ShortName }
 
         table () {

@@ -95,6 +95,7 @@ type Translations = {
     ScoringNotStartedHelp: string
     Reload: string
     ScoringFinished: string
+    SeeResults: string
     YourScores: string
     LinkNotValid: string
     LinkNotValidHelp: string
@@ -107,9 +108,12 @@ type Translations = {
     StateSetup: string
     StateScoring: string
     StateClosed: string
+    StatePresented: string
     OpenScoring: string
     FinishScoring: string
     ReopenScoring: string
+    MarkAsPresented: string
+    BackToClosed: string
     ConfirmFinish: int -> string
     ConfirmFinishButton: string
     Cancel: string
@@ -118,6 +122,7 @@ type Translations = {
     InvalidTransition: string
     InvalidScore: string
     ScoresLockedInSetup: string
+    ScoresLockedWhenPresented: string
     UnknownBeerOrTaster: string
     Missing: string
     Save: string
@@ -142,12 +147,33 @@ type Translations = {
     ScoringLinkEmailSubject: string -> string
     /// taster name -> event name -> scoring URL -> plain-text body
     ScoringLinkEmailBody: string -> string -> string -> string
+    // Results email
+    ResultsEmailHeading: string
+    SendResultsEmail: string
+    SendTestEmail: string
+    ConfirmSendResults: int -> string
+    /// time -> count -> text
+    ResultsPreviouslySent: string -> int -> string
+    /// time -> count -> text
+    ResultsSentInfo: string -> int -> string
+    ResultsNotSentYet: string
+    ResultsEmailNeedsPresented: string
+    TestEmailNeedsClosed: string
+    ResultsSent: int -> string list -> string
+    TestEmailSent: string
+    TestEmailFailed: string
+    NoVerifiedEmail: string
+    ResultsEmailSubject: string -> string
+    /// taster name -> event name -> results URL -> plain-text body
+    ResultsEmailBody: string -> string -> string -> string
     LoginRequired: string
     LoginRequiredHelp: string
     Forbidden: string
     ForbiddenHelp: string
     RequestRejected: string
     EventNotFound: string
+    ResultsNotAvailable: string
+    ResultsNotAvailableHelp: string
 }
 
 // English translations
@@ -237,6 +263,7 @@ let englishTranslations: Translations = {
     ScoringNotStartedHelp = "Reload this page when the host says scoring is open."
     Reload = "Reload"
     ScoringFinished = "Scoring is finished. Thank you!"
+    SeeResults = "See the results"
     YourScores = "Your scores"
     LinkNotValid = "This link is not valid."
     LinkNotValidHelp = "Ask the host for your personal scoring link."
@@ -249,9 +276,12 @@ let englishTranslations: Translations = {
     StateSetup = "Setup"
     StateScoring = "Scoring open"
     StateClosed = "Scoring finished"
+    StatePresented = "Results presented"
     OpenScoring = "Open scoring"
     FinishScoring = "Finish scoring"
     ReopenScoring = "Reopen scoring"
+    MarkAsPresented = "Mark as presented"
+    BackToClosed = "Back to closed"
     ConfirmFinish = fun missing -> $"{missing} scores are missing. Finish scoring anyway?"
     ConfirmFinishButton = "Yes, finish scoring"
     Cancel = "Cancel"
@@ -260,6 +290,7 @@ let englishTranslations: Translations = {
     InvalidTransition = "That change of scoring state is not allowed."
     InvalidScore = "A score must be empty or between 1 and 10."
     ScoresLockedInSetup = "Scores cannot be edited before scoring has opened."
+    ScoresLockedWhenPresented = "The results have been presented. Take the event back to closed to edit scores."
     UnknownBeerOrTaster = "Unknown beer or taster."
     Missing = "Missing"
     Save = "Save"
@@ -285,7 +316,7 @@ let englishTranslations: Translations = {
             | 0, _ -> failedText
             | _ -> $"Scoring link sent by email to {sent} taster(s). {failedText}"
     NoTastersWithEmail = "None of the selected tasters have an email address."
-    EmailNotConfigured = "Email is not configured on the server, so links cannot be sent by email."
+    EmailNotConfigured = "Email is not configured on the server, so nothing can be sent by email."
     LinksNotSentWhenClosed = "Scoring is finished, so links are not sent."
     ScoringLinkEmailSubject = fun eventName -> $"Your scoring link: {eventName}"
     ScoringLinkEmailBody =
@@ -295,12 +326,41 @@ let englishTranslations: Translations = {
             + $"{url}\n\n"
             + "Open it on your phone. You do not need to log in. The link is personal, so please do not share it.\n\n"
             + "Cheers!\n"
+    ResultsEmailHeading = "Results email"
+    SendResultsEmail = "Send results email"
+    SendTestEmail = "Send test email to me"
+    ConfirmSendResults = fun count -> $"Send the results email to {count} tasters?"
+    ResultsPreviouslySent = fun time count -> $"The results were already sent {time} to {count} tasters."
+    ResultsSentInfo = fun time count -> $"Results email last sent {time} to {count} tasters."
+    ResultsNotSentYet = "The results email has not been sent yet."
+    ResultsEmailNeedsPresented = "Mark the results as presented before sending them by email."
+    TestEmailNeedsClosed = "The test email can be sent when scoring is finished."
+    ResultsSent =
+        fun sent failed ->
+            let failedText = $"""Could not send the email to: {String.concat ", " failed}."""
+
+            match sent, failed with
+            | _, [] -> $"Results email sent to {sent} taster(s)."
+            | 0, _ -> failedText
+            | _ -> $"Results email sent to {sent} taster(s). {failedText}"
+    TestEmailSent = "Test email sent to your email address."
+    TestEmailFailed = "The test email could not be sent."
+    NoVerifiedEmail = "Your login has no verified email address, so the test email cannot be sent."
+    ResultsEmailSubject = fun eventName -> $"Results: {eventName}"
+    ResultsEmailBody =
+        fun name eventName url ->
+            $"Hi {name},\n\n"
+            + $"The results from \"{eventName}\" are ready:\n\n"
+            + $"{url}\n\n"
+            + "Thank you for taking part!\n"
     LoginRequired = "Log in to see the admin page."
     LoginRequiredHelp = "Use the Login link at the top right, then reload this page."
     Forbidden = "You do not have access to this page."
     ForbiddenHelp = "If you have just been made admin, log out and in again."
     RequestRejected = "The request could not be verified. Reload the page and try again."
     EventNotFound = "Event not found"
+    ResultsNotAvailable = "The results are not available yet"
+    ResultsNotAvailableHelp = "The results will be shown here when they have been presented."
 }
 
 // Norwegian translations
@@ -390,6 +450,7 @@ let norwegianTranslations: Translations = {
     ScoringNotStartedHelp = "Last inn siden på nytt når verten sier at poenggivingen er åpnet."
     Reload = "Last inn på nytt"
     ScoringFinished = "Poenggivingen er avsluttet. Takk!"
+    SeeResults = "Se resultatene"
     YourScores = "Dine poeng"
     LinkNotValid = "Denne lenken er ikke gyldig."
     LinkNotValidHelp = "Be verten om din personlige lenke for poenggiving."
@@ -402,9 +463,12 @@ let norwegianTranslations: Translations = {
     StateSetup = "Oppsett"
     StateScoring = "Poenggiving åpen"
     StateClosed = "Poenggiving avsluttet"
+    StatePresented = "Resultatene er presentert"
     OpenScoring = "Åpne poenggiving"
     FinishScoring = "Avslutt poenggiving"
     ReopenScoring = "Gjenåpne poenggiving"
+    MarkAsPresented = "Merk som presentert"
+    BackToClosed = "Tilbake til avsluttet"
     ConfirmFinish = fun missing -> $"{missing} poeng mangler. Vil du likevel avslutte poenggivingen?"
     ConfirmFinishButton = "Ja, avslutt poenggivingen"
     Cancel = "Avbryt"
@@ -413,6 +477,7 @@ let norwegianTranslations: Translations = {
     InvalidTransition = "Den endringen av status er ikke tillatt."
     InvalidScore = "Poeng må være tomme eller mellom 1 og 10."
     ScoresLockedInSetup = "Poeng kan ikke endres før poenggivingen er åpnet."
+    ScoresLockedWhenPresented = "Resultatene er presentert. Sett arrangementet tilbake til avsluttet for å endre poeng."
     UnknownBeerOrTaster = "Ukjent øl eller smaker."
     Missing = "Mangler"
     Save = "Lagre"
@@ -438,7 +503,7 @@ let norwegianTranslations: Translations = {
             | 0, _ -> failedText
             | _ -> $"Lenken for poenggiving er sendt på e-post til {sent} smaker(e). {failedText}"
     NoTastersWithEmail = "Ingen av de valgte smakerne har e-postadresse."
-    EmailNotConfigured = "E-post er ikke satt opp på serveren, så lenker kan ikke sendes på e-post."
+    EmailNotConfigured = "E-post er ikke satt opp på serveren, så ingenting kan sendes på e-post."
     LinksNotSentWhenClosed = "Poenggivingen er avsluttet, så lenker sendes ikke."
     ScoringLinkEmailSubject = fun eventName -> $"Din lenke for poenggiving: {eventName}"
     ScoringLinkEmailBody =
@@ -448,12 +513,41 @@ let norwegianTranslations: Translations = {
             + $"{url}\n\n"
             + "Åpne den på mobilen. Du trenger ikke logge inn. Lenken er personlig, så ikke del den med andre.\n\n"
             + "Skål!\n"
+    ResultsEmailHeading = "Resultater på e-post"
+    SendResultsEmail = "Send resultatene på e-post"
+    SendTestEmail = "Send test-e-post til meg"
+    ConfirmSendResults = fun count -> $"Sende resultatene på e-post til {count} smakere?"
+    ResultsPreviouslySent = fun time count -> $"Resultatene ble allerede sendt {time} til {count} smakere."
+    ResultsSentInfo = fun time count -> $"Resultatene ble sist sendt på e-post {time} til {count} smakere."
+    ResultsNotSentYet = "Resultatene er ikke sendt på e-post ennå."
+    ResultsEmailNeedsPresented = "Merk resultatene som presentert før du sender dem på e-post."
+    TestEmailNeedsClosed = "Test-e-posten kan sendes når poenggivingen er avsluttet."
+    ResultsSent =
+        fun sent failed ->
+            let failedText = $"""Kunne ikke sende e-post til: {String.concat ", " failed}."""
+
+            match sent, failed with
+            | _, [] -> $"Resultatene er sendt på e-post til {sent} smaker(e)."
+            | 0, _ -> failedText
+            | _ -> $"Resultatene er sendt på e-post til {sent} smaker(e). {failedText}"
+    TestEmailSent = "Test-e-posten er sendt til e-postadressen din."
+    TestEmailFailed = "Test-e-posten kunne ikke sendes."
+    NoVerifiedEmail = "Innloggingen din har ingen bekreftet e-postadresse, så test-e-posten kan ikke sendes."
+    ResultsEmailSubject = fun eventName -> $"Resultater: {eventName}"
+    ResultsEmailBody =
+        fun name eventName url ->
+            $"Hei {name}!\n\n"
+            + $"Resultatene fra «{eventName}» er klare:\n\n"
+            + $"{url}\n\n"
+            + "Takk for at du var med!\n"
     LoginRequired = "Logg inn for å se administrasjonssiden."
     LoginRequiredHelp = "Bruk Logg inn-lenken øverst til høyre, og last deretter inn siden på nytt."
     Forbidden = "Du har ikke tilgang til denne siden."
     ForbiddenHelp = "Hvis du nettopp har fått admintilgang, logg ut og inn igjen."
     RequestRejected = "Forespørselen kunne ikke verifiseres. Last inn siden og prøv igjen."
     EventNotFound = "Arrangementet ble ikke funnet"
+    ResultsNotAvailable = "Resultatene er ikke klare ennå"
+    ResultsNotAvailableHelp = "Resultatene vises her når de er presentert."
 }
 
 // Get translations for a given language

@@ -23,10 +23,38 @@ type AdminModel = {
     EmailEnabled: bool
     /// Some (recipient count, names of tasters without email) when the admin must confirm sending links to all
     ConfirmSendLinks: (int * string list) option
+    /// Some (recipient count, names of tasters without email) when the admin must confirm sending the results
+    ConfirmSendResults: (int * string list) option
 }
 
+/// The results email is sent only after the results are presented.
+let canSendResults (state: ScoringState) = state = Presented
+
+/// The test email can be sent once scoring is finished, so the admin can check it before presenting.
+let canSendTest (state: ScoringState) =
+    match state with
+    | Closed
+    | Presented -> true
+    | Setup
+    | Scoring -> false
+
+/// Formats a time in Norwegian time, which is where the tastings take place.
+let formatTime (time: System.DateTimeOffset) : string =
+    let local =
+        try
+            System.TimeZoneInfo.ConvertTime(time, System.TimeZoneInfo.FindSystemTimeZoneById "Europe/Oslo")
+        with :? System.TimeZoneNotFoundException ->
+            time
+
+    local.ToString("yyyy-MM-dd HH:mm")
+
 /// Taster links are only sent by email while they are useful: before and during scoring.
-let canSendLinks (state: ScoringState) = state <> Closed
+let canSendLinks (state: ScoringState) =
+    match state with
+    | Setup
+    | Scoring -> true
+    | Closed
+    | Presented -> false
 
 let private styles =
     """
@@ -67,6 +95,7 @@ let stateLabel (t: Translations) (state: ScoringState) =
     | Setup -> t.StateSetup
     | Scoring -> t.StateScoring
     | Closed -> t.StateClosed
+    | Presented -> t.StatePresented
 
 /// Number of (beer, taster) pairs without a score value.
 let missingCount (beers: Beer list) (tasters: Taster list) (scores: Score list) =
@@ -117,7 +146,12 @@ let private lifecycle (t: Translations) (antiforgery: unit -> HtmlElement) (mode
                 match model.BeerTaste.ScoringState with
                 | Setup -> stateForm guid antiforgery "open" t.OpenScoring
                 | Scoring -> stateForm guid antiforgery "finish" t.FinishScoring
-                | Closed -> stateForm guid antiforgery "reopen" t.ReopenScoring
+                | Closed ->
+                    Fragment() {
+                        stateForm guid antiforgery "reopen" t.ReopenScoring
+                        stateForm guid antiforgery "present" t.MarkAsPresented
+                    }
+                | Presented -> stateForm guid antiforgery "unpresent" t.BackToClosed
             }
     }
 
@@ -295,16 +329,73 @@ let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (mo
         }
     }
 
-let view
-    (language: Language)
-    (firebaseConfig: FirebaseConfig option)
+let private adminPostForm
+    (guid: string)
     (antiforgery: unit -> HtmlElement)
-    (model: AdminModel)
+    (action: string)
+    (confirm: bool)
+    (label: string)
     =
+    form (method = "post", action = $"/{guid}/admin/{action}", class' = "send-links") {
+        antiforgery ()
+
+        if confirm then
+            input (type' = "hidden", name = "confirm", value = "yes")
+
+        button (type' = "submit") { label }
+    }
+
+/// Results email: shown once scoring is finished (Closed or Presented).
+let private resultsEmail (t: Translations) (antiforgery: unit -> HtmlElement) (model: AdminModel) : HtmlElement =
+    let guid = model.BeerTaste.BeerTasteGuid
+    let state = model.BeerTaste.ScoringState
+
+    if not (canSendTest state) then
+        Fragment()
+    else
+        section (id = "results-email") {
+            h2 () { t.ResultsEmailHeading }
+
+            match model.BeerTaste.ResultsSent with
+            | Some(sentAt, count) -> p () { t.ResultsSentInfo (formatTime sentAt) count }
+            | None -> p () { t.ResultsNotSentYet }
+
+            if not model.EmailEnabled then
+                p () { t.EmailNotConfigured }
+            else
+                match model.ConfirmSendResults with
+                | Some(count, withoutEmail) when canSendResults state ->
+                    div(class' = "admin-confirm").attr("role", "alertdialog") {
+                        p () { strong () { t.ConfirmSendResults count } }
+
+                        match model.BeerTaste.ResultsSent with
+                        | Some(sentAt, previous) ->
+                            p () { strong () { t.ResultsPreviouslySent (formatTime sentAt) previous } }
+                        | None -> Fragment()
+
+                        if not withoutEmail.IsEmpty then
+                            p () { t.TastersWithoutEmail(String.concat ", " withoutEmail) }
+
+                        adminPostForm guid antiforgery "send-results" true t.ConfirmSendLinksButton
+                        raw " "
+                        a (href = $"/{guid}/admin#results-email") { t.Cancel }
+                    }
+                | _ ->
+                    div (class' = "admin-actions") {
+                        if canSendResults state then
+                            adminPostForm guid antiforgery "send-results" false t.SendResultsEmail
+                        else
+                            p () { t.ResultsEmailNeedsPresented }
+
+                        adminPostForm guid antiforgery "send-test" false t.SendTestEmail
+                    }
+        }
+
+let view (language: Language) (page: PageContext) (antiforgery: unit -> HtmlElement) (model: AdminModel) =
     let t = getTranslations language
     let beerTaste = model.BeerTaste
 
-    layout $"{t.Admin} – {beerTaste.ShortName}" beerTaste.BeerTasteGuid language firebaseConfig [
+    layout $"{t.Admin} – {beerTaste.ShortName}" beerTaste.BeerTasteGuid language page [
         style () { raw styles }
         h1 () { $"{t.Admin}: {beerTaste.ShortName}" }
 
@@ -313,35 +404,36 @@ let view
         | None -> Fragment()
 
         lifecycle t antiforgery model
+        resultsEmail t antiforgery model
         matrix t antiforgery model
         tasterLinks t antiforgery model
         script () { raw adminScript }
     ]
 
 /// Shown (status 401) when nobody is logged in.
-let loginRequiredView (beerTasteGuid: string) (language: Language) (firebaseConfig: FirebaseConfig option) =
+let loginRequiredView (beerTasteGuid: string) (language: Language) (page: PageContext) =
     let t = getTranslations language
 
-    layout t.Admin beerTasteGuid language firebaseConfig [
+    layout t.Admin beerTasteGuid language page [
         h1 () { t.LoginRequired }
         p () { t.LoginRequiredHelp }
         p () { a (href = $"/{beerTasteGuid}/admin") { t.Reload } }
     ]
 
 /// Shown (status 403) when the user is logged in but not an admin.
-let forbiddenView (beerTasteGuid: string) (language: Language) (firebaseConfig: FirebaseConfig option) =
+let forbiddenView (beerTasteGuid: string) (language: Language) (page: PageContext) =
     let t = getTranslations language
 
-    layout t.Admin beerTasteGuid language firebaseConfig [
+    layout t.Admin beerTasteGuid language page [
         h1 () { t.Forbidden }
         p () { t.ForbiddenHelp }
     ]
 
 /// Generic message page for admin errors (bad request, event not found).
-let messageView (beerTasteGuid: string) (language: Language) (firebaseConfig: FirebaseConfig option) (message: string) =
+let messageView (beerTasteGuid: string) (language: Language) (page: PageContext) (message: string) =
     let t = getTranslations language
 
-    layout t.Admin beerTasteGuid language firebaseConfig [
+    layout t.Admin beerTasteGuid language page [
         h1 () { message }
         p () { a (href = $"/{beerTasteGuid}/admin") { t.Reload } }
     ]
