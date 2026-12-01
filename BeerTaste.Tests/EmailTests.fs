@@ -228,3 +228,34 @@ module ScoringLinkRecipientsTests =
 
         let _, email, _ = List.exactlyOne recipients
         Assert.Equal("ola@example.com", email)
+
+module TextToHtmlTests =
+    [<Fact>]
+    let ``textToHtml turns a URL into a clickable link`` () =
+        let html =
+            Email.textToHtml
+                "Your link:\n\nhttps://beertaste.azurewebsites.net/score/000b830c9ff14443869896b506d16669\n"
+
+        Assert.Contains(
+            """<a href="https://beertaste.azurewebsites.net/score/000b830c9ff14443869896b506d16669">https://beertaste.azurewebsites.net/score/000b830c9ff14443869896b506d16669</a>""",
+            html
+        )
+
+    [<Fact>]
+    let ``textToHtml splits paragraphs on blank lines and keeps single line breaks`` () =
+        let html = Email.textToHtml "Hi Ola,\n\nLine one\nLine two\n\nCheers!\n"
+        Assert.Contains("<p>Hi Ola,</p>", html)
+        Assert.Contains("<p>Line one<br>Line two</p>", html)
+        Assert.Contains("<p>Cheers!</p>", html)
+
+    [<Fact>]
+    let ``textToHtml HTML-encodes the text`` () =
+        let html = Email.textToHtml "Hi <b>Ola</b> & \"friends\""
+        Assert.DoesNotContain("<b>", html)
+        Assert.Contains("&lt;b&gt;Ola&lt;/b&gt; &amp; &quot;friends&quot;", html)
+
+    [<Fact>]
+    let ``textToHtml handles Windows line endings`` () =
+        let html = Email.textToHtml "First\r\n\r\nSecond"
+        Assert.Contains("<p>First</p>", html)
+        Assert.Contains("<p>Second</p>", html)

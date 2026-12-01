@@ -42,6 +42,45 @@ module Email =
 
         | _ -> email
 
+    let private urlPattern =
+        System.Text.RegularExpressions.Regex(
+            @"https?://[^\s<>""']+",
+            System.Text.RegularExpressions.RegexOptions.Compiled
+        )
+
+    /// Converts a plain-text email body to simple HTML, so mail clients show a clickable link:
+    /// text is HTML-encoded, http(s) URLs become links, blank lines separate paragraphs and
+    /// single line breaks become <br>.
+    let textToHtml (text: string) : string =
+        let lineToHtml (line: string) =
+            urlPattern.Replace(
+                System.Net.WebUtility.HtmlEncode line,
+                (fun m -> $"""<a href="{m.Value}">{m.Value}</a>""")
+            )
+
+        let paragraphs =
+            text.Replace("\r\n", "\n").Split("\n\n")
+            |> Array.map _.Trim('\n')
+            |> Array.filter (System.String.IsNullOrWhiteSpace >> not)
+            |> Array.map (fun paragraph ->
+                let lines = paragraph.Split('\n') |> Array.map lineToHtml
+                $"""<p>{String.concat "<br>" lines}</p>""")
+
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>"
+        + "<body style=\"font-family: sans-serif; font-size: 16px; line-height: 1.5;\">"
+        + String.concat "\n" paragraphs
+        + "</body></html>"
+
+    /// The message as plain text plus an HTML alternative (same content, with clickable links).
+    let private toMimeMessage (config: EmailConfiguration) (message: EmailMessage) : MimeMessage =
+        let mimeMessage = new MimeMessage()
+        mimeMessage.From.Add(MailboxAddress(config.FromName, config.FromEmail))
+        mimeMessage.To.Add(MailboxAddress(message.ToName, message.To))
+        mimeMessage.Subject <- message.Subject
+        let body = BodyBuilder(TextBody = message.Body, HtmlBody = textToHtml message.Body)
+        mimeMessage.Body <- body.ToMessageBody()
+        mimeMessage
+
     let sendEmail (config: EmailConfiguration) (message: EmailMessage) : Task<Result<unit, string>> =
         task {
             try
@@ -53,13 +92,7 @@ module Email =
                 // Authenticate
                 do! client.AuthenticateAsync(config.SmtpUsername, config.SmtpPassword)
 
-                // Create the email message
-                let mimeMessage = new MimeMessage()
-                mimeMessage.From.Add(MailboxAddress(config.FromName, config.FromEmail))
-                mimeMessage.To.Add(MailboxAddress(message.ToName, message.To))
-                mimeMessage.Subject <- message.Subject
-
-                mimeMessage.Body <- new TextPart("plain", Text = message.Body)
+                let mimeMessage = toMimeMessage config message
 
                 let sendRequest = MailKit.SendRequest(mimeMessage)
                 // Send email
@@ -97,11 +130,7 @@ module Email =
                 let! result =
                     task {
                         try
-                            let mimeMessage = new MimeMessage()
-                            mimeMessage.From.Add(MailboxAddress(config.FromName, config.FromEmail))
-                            mimeMessage.To.Add(MailboxAddress(message.ToName, message.To))
-                            mimeMessage.Subject <- message.Subject
-                            mimeMessage.Body <- new TextPart("plain", Text = message.Body)
+                            let mimeMessage = toMimeMessage config message
                             let sendRequest = MailKit.SendRequest(mimeMessage)
                             let! _ = client.SendAsync(sendRequest)
                             return Ok()
