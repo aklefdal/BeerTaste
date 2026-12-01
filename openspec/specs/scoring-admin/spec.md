@@ -33,12 +33,17 @@ Every admin action that changes data SHALL be a POST that requires a valid anti-
 - **THEN** it is rejected and nothing is changed
 
 ### Requirement: Lifecycle controls
-The dashboard SHALL show the event's scoring state and offer only the transitions allowed from that state: "Open scoring" in `Setup`, "Finish scoring" in `Scoring`, "Reopen scoring" in `Closed`. Finishing scoring while scores are missing SHALL require an explicit confirmation that states how many scores are missing.
+The dashboard SHALL show the event's scoring state and offer only the transitions allowed from that state: "Open scoring" in `Setup`, "Finish scoring" in `Scoring`, "Reopen scoring" and "Mark as presented" in `Closed`, and "Back to closed" in `Presented`. Finishing scoring while scores are missing SHALL require an explicit confirmation that states how many scores are missing.
 
 #### Scenario: Finish with missing scores
 - **WHEN** the admin taps "Finish scoring" and 5 scores are still missing
 - **THEN** the admin is asked to confirm, and told that 5 scores are missing
 - **AND** the state only changes after the admin confirms
+
+#### Scenario: Present the results
+- **WHEN** the admin taps "Mark as presented" for an event in `Closed`
+- **THEN** the event's state becomes `Presented`
+- **AND** the dashboard offers "Back to closed"
 
 ### Requirement: Score matrix
 The dashboard SHALL show a matrix of beers by tasters with every current score, clearly marking missing scores. It SHALL show per taster how many beers they have scored out of the total.
@@ -88,7 +93,7 @@ When email is configured, the admin SHALL be able to email tasters their persona
 
 #### Scenario: Resend to one taster
 - **WHEN** the admin chooses "Send by email" for Kari
-- **THEN** only Kari gets an email with her scoring link
+- **THEN** only Kari gets an email with their scoring link
 
 #### Scenario: Sending fails
 - **WHEN** the mail server cannot be reached while sending to Kari
@@ -98,12 +103,27 @@ When email is configured, the admin SHALL be able to email tasters their persona
 - **WHEN** the event is `Closed`
 - **THEN** the dashboard offers no way to email links, and a send request is refused
 
+#### Scenario: Results presented
+- **WHEN** the event is `Presented`
+- **THEN** the dashboard offers no way to email links, and a send request is refused
+
 ### Requirement: Fresh data for events in progress
 Pages showing an event's scores, results or scoring state SHALL reflect any score or state change made through the web within a few seconds, regardless of caching.
 
 #### Scenario: Results after a correction
 - **WHEN** the admin corrects a score and then opens a results page for the event
 - **THEN** the results include the corrected score
+
+### Requirement: Admin link on event pages
+When the viewer is an admin, every event page (the event page and its beers, tasters, scores and results pages) SHALL show a navigation link to the event's admin dashboard. Viewers who are not admins SHALL NOT see the link.
+
+#### Scenario: Admin browses the results
+- **WHEN** an admin opens `/{beerTasteGuid}/results`
+- **THEN** the navigation contains a link to `/{beerTasteGuid}/admin`
+
+#### Scenario: Taster browses the beers
+- **WHEN** a viewer who is not logged in, or is logged in but not an admin, opens `/{beerTasteGuid}/beers`
+- **THEN** the page has no link to `/{beerTasteGuid}/admin`
 
 ### Requirement: Localized dashboard
 All dashboard text SHALL be available in English and Norwegian, chosen in the same way as the rest of the site.

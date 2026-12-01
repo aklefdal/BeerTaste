@@ -75,7 +75,7 @@ The scoring page SHALL show an overview of all beers, marking which ones the tas
 - **AND** tapping beer 9 shows beer 9
 
 ### Requirement: State-aware scoring page
-The scoring page SHALL reflect the event's scoring state. In `Setup` it SHALL say that scoring has not started yet. In `Closed` it SHALL show the taster's own scores read-only and say that scoring is finished.
+The scoring page SHALL reflect the event's scoring state. In `Setup` it SHALL say that scoring has not started yet. In `Closed` it SHALL show the taster's own scores read-only and say that scoring is finished. In `Presented` it SHALL show the same as in `Closed` plus a link to the event's results.
 
 #### Scenario: Before scoring opens
 - **WHEN** a taster opens their link while the event is in `Setup`
@@ -84,6 +84,11 @@ The scoring page SHALL reflect the event's scoring state. In `Setup` it SHALL sa
 #### Scenario: After scoring is finished
 - **WHEN** a taster opens their link while the event is in `Closed`
 - **THEN** the page shows their own scores without score buttons and says scoring is finished
+
+#### Scenario: After the results are presented
+- **WHEN** a taster opens their link while the event is in `Presented`
+- **THEN** the page shows their own scores without score buttons
+- **AND** it links to the event's results
 
 ### Requirement: Mobile-first layout
 The scoring page SHALL be designed for phone screens from 320 CSS px wide in portrait, with no horizontal scrolling and no need to zoom. Zoom SHALL NOT be disabled. All score and navigation controls SHALL be at least 56 x 56 CSS px with at least 8 CSS px spacing between them.
