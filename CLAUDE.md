@@ -28,7 +28,7 @@ dotnet run --project BeerTaste.Web/BeerTaste.Web.fsproj                         
 cd scripts; dotnet fsi BeerTaste.Report.fsx   # legacy analysis scripts; must run from scripts/ (Excel files referenced by name)
 ```
 
-CI (`.github/workflows/main_beertaste.yml`): on push to `main` → fantomas check → `dotnet build -c Release` → publish and deploy `BeerTaste.Web` to Azure Web App.
+CI (`.github/workflows/main_beertaste.yml`): on push to `main` and on pull requests to `main` → fantomas check → `dotnet build -c Release` → `dotnet test` → `dotnet publish` of `BeerTaste.Web`. Only runs on `main` (push or manual dispatch) upload the artifact and deploy to the Azure Web App; PR runs stop after publish.
 
 ## Architecture
 

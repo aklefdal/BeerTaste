@@ -419,6 +419,10 @@ Run before committing:
 ./Format.ps1
 ```
 
+## Continuous Integration
+
+`.github/workflows/main_beertaste.yml` runs on push to `main` and on pull requests to `main`: Fantomas check → `dotnet build -c Release` → `dotnet test` → `dotnet publish` of `BeerTaste.Web`. Only runs on `main` (push or manual dispatch) upload the artifact and deploy to the Azure Web App; PR runs stop after publish.
+
 ## Summary
 
 When working with BeerTaste:
