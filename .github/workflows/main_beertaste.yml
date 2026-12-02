@@ -16,6 +16,10 @@ on:
       - "openspec/**"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   AZURE_WEBAPP_NAME: beertaste
   AZURE_WEBAPP_PACKAGE_PATH: "./publish"
