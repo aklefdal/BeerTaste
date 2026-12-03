@@ -1041,8 +1041,51 @@ let errorHandler (ctx: HttpContext) (next: RequestDelegate) : Task =
             return! ctx.WriteHtmlView(errorView 500 (string ex) language)
     }
 
+/// Content-Security-Policy. Inline scripts and styles are still allowed (the templates use them), but
+/// sources, framing, plugins, <base> and form targets are restricted. Firebase login (signInWithPopup)
+/// needs gstatic/apis.google.com scripts, the Google token endpoints and a frame from the auth domain.
+let contentSecurityPolicy (firebase: FirebaseConfig option) =
+    let frameSrc =
+        match firebase with
+        | Some config when isFirebaseConfigured firebase -> $"https://{config.AuthDomain} https://accounts.google.com"
+        | _ -> "'none'"
+
+    String.concat "; " [
+        "default-src 'self'"
+        "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com"
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
+        "font-src 'self' https://fonts.gstatic.com"
+        "img-src 'self' data:"
+        "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com"
+        $"frame-src {frameSrc}"
+        "frame-ancestors 'none'"
+        "object-src 'none'"
+        "base-uri 'self'"
+        "form-action 'self'"
+    ]
+
+/// Security headers on every response. Set before the handler runs, so handlers can override them
+/// (the scoring page sets Referrer-Policy: no-referrer). HSTS is added by UseHsts.
+let securityHeaders (csp: string) (ctx: HttpContext) (next: RequestDelegate) : Task =
+    let headers = ctx.Response.Headers
+    headers["Content-Security-Policy"] <- csp
+    headers["X-Content-Type-Options"] <- "nosniff"
+    headers["X-Frame-Options"] <- "DENY"
+    headers["Referrer-Policy"] <- "strict-origin-when-cross-origin"
+    headers["Permissions-Policy"] <- "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    // Not same-origin: Firebase's login popup must be able to talk back to the opener
+    headers["Cross-Origin-Opener-Policy"] <- "same-origin-allow-popups"
+    headers["Cross-Origin-Resource-Policy"] <- "same-origin"
+    next.Invoke(ctx)
+
 let configureApp (appBuilder: WebApplication) (dc: DataCache) storage =
+    let csp = contentSecurityPolicy (appBuilder.Services.GetRequiredService<PageSettings>().Firebase)
+
+    if not (appBuilder.Environment.IsDevelopment()) then
+        appBuilder.UseHsts() |> ignore
+
     appBuilder
+        .Use(Func<HttpContext, RequestDelegate, Task>(securityHeaders csp))
         .Use(errorHandler)
         .UseResponseCompression()
         .UseStaticFiles()
@@ -1081,6 +1124,7 @@ let main args =
             .AddOxpecker()
             .AddMemoryCache()
             .AddAntiforgery()
+            .AddHsts(fun opts -> opts.MaxAge <- TimeSpan.FromDays(365.0))
             .AddSingleton(storage)
             .AddSingleton({ Config = getEmailConfig config })
             .AddSingleton(
