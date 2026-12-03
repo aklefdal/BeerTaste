@@ -1125,7 +1125,9 @@ let main args =
             .AddOxpecker()
             .AddMemoryCache()
             .AddAntiforgery()
-            .AddHsts(fun opts -> opts.MaxAge <- TimeSpan.FromDays(365.0))
+            .AddHsts(fun opts ->
+                opts.MaxAge <- TimeSpan.FromDays(365.0)
+                opts.IncludeSubDomains <- true)
             .AddSingleton(storage)
             .AddSingleton({ Config = getEmailConfig config })
             .AddSingleton(
