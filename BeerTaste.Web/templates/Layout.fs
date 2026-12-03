@@ -12,50 +12,14 @@ let firebaseScripts (firebaseConfig: FirebaseConfig option) (t: Translations) =
             script (src = "https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js") { () }
             script (src = "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js") { () }
 
-            // Firebase initialization and auth handling
-            script () {
-                raw
-                    $"""
-                    const firebaseConfig = {{
-                        apiKey: "{config.ApiKey}",
-                        authDomain: "{config.AuthDomain}",
-                        projectId: "{config.ProjectId}"
-                    }};
-                    firebase.initializeApp(firebaseConfig);
-
-                    async function createServerSession(user) {{
-                        const idToken = await user.getIdToken();
-                        await fetch('/auth/session', {{
-                            method: 'POST',
-                            headers: {{ 'Content-Type': 'application/json' }},
-                            body: JSON.stringify({{ idToken: idToken }})
-                        }});
-                    }}
-
-                    async function deleteServerSession() {{
-                        await fetch('/auth/logout', {{ method: 'POST' }});
-                    }}
-
-                    firebase.auth().onAuthStateChanged(async function(user) {{
-                        const loginWidget = document.getElementById('login-widget');
-                        if (user) {{
-                            await createServerSession(user);
-                            loginWidget.innerHTML = '<span class="user-name">' + (user.displayName || user.email) + '</span> <a href="#" id="logout-link">{t.Logout}</a>';
-                            document.getElementById('logout-link').addEventListener('click', async function(e) {{
-                                e.preventDefault();
-                                await deleteServerSession();
-                                firebase.auth().signOut();
-                            }});
-                        }} else {{
-                            loginWidget.innerHTML = '<a href="#" id="login-link">{t.Login}</a>';
-                            document.getElementById('login-link').addEventListener('click', function(e) {{
-                                e.preventDefault();
-                                const provider = new firebase.auth.GoogleAuthProvider();
-                                firebase.auth().signInWithPopup(provider);
-                            }});
-                        }}
-                    }});
-                    """
+            // Firebase initialization and the login widget (no inline script: the CSP forbids it)
+            script(src = "/js/firebase-auth.js")
+                .attr("data-api-key", config.ApiKey)
+                .attr("data-auth-domain", config.AuthDomain)
+                .attr("data-project-id", config.ProjectId)
+                .attr("data-login-text", t.Login)
+                .attr("data-logout-text", t.Logout) {
+                ()
             }
         }
     | _ -> Fragment() { () }
@@ -136,18 +100,7 @@ let layout
                 element
 
             // JavaScript for language switching
-            script () {
-                raw
-                    """
-                    document.getElementById('language-selector').addEventListener('change', function() {
-                        const selectedLanguage = this.value;
-                        const expiryDate = new Date();
-                        expiryDate.setFullYear(expiryDate.getFullYear() + 1);
-                        document.cookie = 'beertaste-language=' + selectedLanguage + '; expires=' + expiryDate.toUTCString() + '; path=/; SameSite=Lax';
-                        location.reload();
-                    });
-                    """
-            }
+            script (src = "/js/language.js") { () }
 
             // Firebase scripts (if configured)
             firebaseScripts page.Firebase t

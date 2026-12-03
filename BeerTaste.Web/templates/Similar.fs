@@ -55,28 +55,7 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (resul
         }
 
         // JavaScript for highlighting
-        script () {
-            raw
-                """
-                document.getElementById('taster-highlight').addEventListener('change', function() {
-                    const selectedTaster = this.value;
-                    const rows = document.querySelectorAll('#similar-tasters-table tbody tr');
-                    
-                    rows.forEach(function(row) {
-                        const taster1Cell = row.querySelector('.taster1');
-                        const taster2Cell = row.querySelector('.taster2');
-                        const taster1 = taster1Cell ? taster1Cell.textContent : '';
-                        const taster2 = taster2Cell ? taster2Cell.textContent : '';
-                        
-                        if (selectedTaster && (taster1 === selectedTaster || taster2 === selectedTaster)) {
-                            row.classList.add('highlighted');
-                        } else {
-                            row.classList.remove('highlighted');
-                        }
-                    });
-                });
-                """
-        }
+        script (src = "/js/similar.js") { () }
 
         // CSS for highlighting
         style () {

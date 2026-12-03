@@ -1009,7 +1009,7 @@ let errorView errorCode (errorText: string) (language: Language) =
     html () {
         body (style = "width: 800px; margin: 0 auto") {
             h1 (style = "text-align: center; color: red") { raw $"{t.Error} <i>%d{errorCode}</i>" }
-            p(ariaErrorMessage = "err1").on("click", "console.log('clicked on error')") { errorText }
+            p () { errorText }
         }
     }
 
@@ -1032,18 +1032,19 @@ let errorHandler (ctx: HttpContext) (next: RequestDelegate) : Task =
             let logger = ctx.GetLogger()
             logger.LogWarning(ex, "Unhandled 400 error")
             ctx.SetStatusCode StatusCodes.Status400BadRequest
-            return! ctx.WriteHtmlView(errorView 400 (string ex) language)
+            return! ctx.WriteHtmlView(errorView 400 (getTranslations language).BadRequest language)
         | ex ->
             let language = getLanguage ctx
             let logger = ctx.GetLogger()
             logger.LogError(ex, "Unhandled 500 error")
             ctx.SetStatusCode StatusCodes.Status500InternalServerError
-            return! ctx.WriteHtmlView(errorView 500 (string ex) language)
+            return! ctx.WriteHtmlView(errorView 500 (getTranslations language).UnexpectedError language)
     }
 
-/// Content-Security-Policy. Inline scripts and styles are still allowed (the templates use them), but
-/// sources, framing, plugins, <base> and form targets are restricted. Firebase login (signInWithPopup)
-/// needs gstatic/apis.google.com scripts, the Google token endpoints and a frame from the auth domain.
+/// Content-Security-Policy. No inline scripts (they live in wwwroot/js); inline styles are still allowed
+/// (the templates use style attributes and <style> blocks). Sources, framing, plugins, <base> and form
+/// targets are restricted. Firebase login (signInWithPopup) needs gstatic/apis.google.com scripts, the
+/// Google token endpoints and a frame from the auth domain.
 let contentSecurityPolicy (firebase: FirebaseConfig option) =
     let frameSrc =
         match firebase with
@@ -1052,7 +1053,7 @@ let contentSecurityPolicy (firebase: FirebaseConfig option) =
 
     String.concat "; " [
         "default-src 'self'"
-        "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com"
+        "script-src 'self' https://www.gstatic.com https://apis.google.com"
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
         "font-src 'self' https://fonts.gstatic.com"
         "img-src 'self' data:"

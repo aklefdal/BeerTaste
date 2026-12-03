@@ -71,25 +71,6 @@ form.send-links { display: inline-block; }
 .qr svg { width: 220px; height: 220px; background: #fff; }
 """
 
-/// Copy buttons and auto-submit of score selects (the Save button is the no-JS fallback).
-let private adminScript =
-    """
-document.documentElement.classList.add('js');
-document.querySelectorAll('select[data-autosubmit]').forEach(function (s) {
-  s.addEventListener('change', function () { s.form.submit(); });
-});
-document.querySelectorAll('button[data-copy]').forEach(function (b) {
-  b.addEventListener('click', function () {
-    if (!navigator.clipboard) return;
-    navigator.clipboard.writeText(b.dataset.copy).then(function () {
-      var original = b.textContent;
-      b.textContent = b.dataset.copiedText;
-      setTimeout(function () { b.textContent = original; }, 2000);
-    });
-  });
-});
-"""
-
 let stateLabel (t: Translations) (state: ScoringState) =
     match state with
     | Setup -> t.StateSetup
@@ -407,7 +388,7 @@ let view (language: Language) (page: PageContext) (antiforgery: unit -> HtmlElem
         resultsEmail t antiforgery model
         matrix t antiforgery model
         tasterLinks t antiforgery model
-        script () { raw adminScript }
+        script (src = "/js/admin.js") { () }
     ]
 
 /// Shown (status 401) when nobody is logged in.

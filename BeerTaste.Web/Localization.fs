@@ -73,6 +73,8 @@ type Translations = {
     // Error messages
     PageNotFound: string
     Error: string
+    BadRequest: string
+    UnexpectedError: string
 
     // Authentication
     Login: string
@@ -241,6 +243,8 @@ let englishTranslations: Translations = {
     // Error messages
     PageNotFound = "Page not found!"
     Error = "Error"
+    BadRequest = "The request could not be understood."
+    UnexpectedError = "Something went wrong. Please try again later."
 
     // Authentication
     Login = "Login"
@@ -428,6 +432,8 @@ let norwegianTranslations: Translations = {
     // Error messages
     PageNotFound = "Siden ble ikke funnet!"
     Error = "Feil"
+    BadRequest = "Forespørselen kunne ikke forstås."
+    UnexpectedError = "Noe gikk galt. Prøv igjen senere."
 
     // Authentication
     Login = "Logg inn"

@@ -83,18 +83,7 @@ let view (language: Language) (page: PageContext) =
             }
 
             // JavaScript for language switching
-            script () {
-                raw
-                    """
-                    document.getElementById('language-selector').addEventListener('change', function() {
-                        const selectedLanguage = this.value;
-                        const expiryDate = new Date();
-                        expiryDate.setFullYear(expiryDate.getFullYear() + 1);
-                        document.cookie = 'beertaste-language=' + selectedLanguage + '; expires=' + expiryDate.toUTCString() + '; path=/; SameSite=Lax';
-                        location.reload();
-                    });
-                    """
-            }
+            script (src = "/js/language.js") { () }
 
             // Firebase scripts (reuse from Layout module)
             firebaseScripts page.Firebase t
