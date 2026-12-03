@@ -90,7 +90,7 @@ let layout
             link (rel = "stylesheet", href = "https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap")
             link (rel = "stylesheet", href = "/main.css")
 
-            title () { raw pageTitle }
+            title () { pageTitle }
         }
 
         body () {

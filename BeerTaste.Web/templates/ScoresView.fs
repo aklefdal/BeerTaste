@@ -32,7 +32,7 @@ let view
                     th () { raw t.Name }
 
                     for taster in tasters do
-                        th (class' = "value") { raw taster.Name }
+                        th (class' = "value") { taster.Name }
                 }
             }
 
@@ -40,8 +40,8 @@ let view
                 for beer in beers do
                     tr () {
                         td () { raw (string beer.Id) }
-                        td () { raw beer.Producer }
-                        td () { raw beer.Name }
+                        td () { beer.Producer }
+                        td () { beer.Name }
 
                         for taster in tasters do
                             let scoreValue = scoreLookup |> Map.tryFind (beer.Id, taster.Name)

@@ -28,7 +28,7 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (resul
                 for i, result in results |> List.indexed do
                     tr () {
                         td () { raw (string (i + 1)) }
-                        td () { raw result.Name }
+                        td () { result.Name }
                         td (class' = "value") { raw $"%.2f{result.Value}" }
                         td (class' = "supportingvalue") { raw $"%.2f{result.Average}" }
                     }

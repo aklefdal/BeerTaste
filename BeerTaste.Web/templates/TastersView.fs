@@ -23,14 +23,12 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (taste
             tbody () {
                 for taster in tasters do
                     tr () {
-                        td () { raw taster.Name }
+                        td () { taster.Name }
 
                         td () {
-                            raw (
-                                taster.Email
-                                |> Option.map Email.maskEmail
-                                |> Option.defaultValue ""
-                            )
+                            taster.Email
+                            |> Option.map Email.maskEmail
+                            |> Option.defaultValue ""
                         }
 
                         td (class' = "value") {

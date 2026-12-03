@@ -30,14 +30,14 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (beers
                 for beer in beers do
                     tr () {
                         td () { raw (string beer.Id) }
-                        td () { raw beer.Name }
-                        td () { raw beer.BeerType }
-                        td () { raw beer.Origin }
-                        td () { raw beer.Producer }
+                        td () { beer.Name }
+                        td () { beer.BeerType }
+                        td () { beer.Origin }
+                        td () { beer.Producer }
                         td (class' = "value") { raw $"%.1f{beer.ABV}%%" }
                         td (class' = "value") { raw $"%.2f{beer.Volume} l" }
                         td (class' = "value") { raw $"%.2f{beer.Price}" }
-                        td () { raw beer.Packaging }
+                        td () { beer.Packaging }
                     }
             }
         }

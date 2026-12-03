@@ -29,7 +29,7 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (resul
                 option (value = "") { raw t.None }
 
                 for taster in tasterNames do
-                    option (value = taster) { raw taster }
+                    option (value = taster) { taster }
             }
         }
 
@@ -47,8 +47,8 @@ let view (beerTasteGuid: string) (language: Language) (page: PageContext) (resul
                 for i, result in results |> List.indexed do
                     tr () {
                         td () { raw (string (i + 1)) }
-                        td (class' = "taster1") { raw result.Name1 }
-                        td (class' = "taster2") { raw result.Name2 }
+                        td (class' = "taster1") { result.Name1 }
+                        td (class' = "taster2") { result.Name2 }
                         td (class' = "value") { raw $"%.2f{result.Value}" }
                     }
             }

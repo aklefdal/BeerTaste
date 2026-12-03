@@ -9,13 +9,13 @@ let view (beerTaste: BeerTaste) (language: Language) (page: PageContext) =
     let t = getTranslations language
 
     layout beerTaste.ShortName beerTaste.BeerTasteGuid language page [
-        h1 () { raw beerTaste.ShortName }
+        h1 () { beerTaste.ShortName }
 
         table () {
             tbody () {
                 tr () {
                     th () { raw t.Description }
-                    td () { raw beerTaste.Description }
+                    td () { beerTaste.Description }
                 }
 
                 tr () {
