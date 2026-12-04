@@ -426,9 +426,11 @@ Run before committing:
 ./Format.ps1
 ```
 
+If the only files changed are under `openspec/` (proposals, designs, specs, tasks), do not build, test or format.
+
 ## Continuous Integration
 
-`.github/workflows/main_beertaste.yml` runs on push to `main` and on pull requests to `main`: Fantomas check → `dotnet build -c Release` → `dotnet test` → `dotnet publish` of `BeerTaste.Web`. Only runs on `main` (push or manual dispatch) upload the artifact and deploy to the Azure Web App; PR runs stop after publish.
+`.github/workflows/main_beertaste.yml` runs on push to `main` and on pull requests to `main`: Fantomas check → `dotnet build -c Release` → `dotnet test` → `dotnet publish` of `BeerTaste.Web`. Only runs on `main` (push or manual dispatch) upload the artifact and deploy to the Azure Web App; PR runs stop after publish. Pushes and PRs that only change `openspec/**` do not trigger CI.
 
 ## Summary
 

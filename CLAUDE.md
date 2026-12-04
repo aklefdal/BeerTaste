@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **NEVER commit.** Leave all changes in the working tree — the user commits and pushes themselves. This applies even when the work is finished, verified, and formatted, and even when working on a PR branch. Do not run `git commit`, `git push`, `git merge`, or create commits in any other way (including `gh pr create`) unless explicitly asked to in that message.
 
+**OpenSpec-only changes: do not build.** If the only files changed are under `openspec/` (proposals, designs, specs, tasks, archiving/syncing), skip `dotnet build`, `dotnet test` and `.\Format.ps1` — they verify nothing there. CI skips these changes too (`paths-ignore: openspec/**`).
+
 ## Project Overview
 
 BeerTaste is an F# (.NET 11) system for running beer tasting events: beers, tasters and scores are entered (today via Excel + a console app), stored in Azure Table Storage, and analysed statistically (best beers, most controversial, deviant/similar tasters, correlation with ABV, price per ABV and taster age). Results are presented by an Oxpecker web app deployed to Azure (`beertaste.azurewebsites.net`).
@@ -28,7 +30,7 @@ dotnet run --project BeerTaste.Web/BeerTaste.Web.fsproj                         
 cd scripts; dotnet fsi BeerTaste.Report.fsx   # legacy analysis scripts; must run from scripts/ (Excel files referenced by name)
 ```
 
-CI (`.github/workflows/main_beertaste.yml`): on push to `main` and on pull requests to `main` → fantomas check → `dotnet build -c Release` → `dotnet test` → `dotnet publish` of `BeerTaste.Web`. Only runs on `main` (push or manual dispatch) upload the artifact and deploy to the Azure Web App; PR runs stop after publish.
+CI (`.github/workflows/main_beertaste.yml`): on push to `main` and on pull requests to `main` → fantomas check → `dotnet build -c Release` → `dotnet test` → `dotnet publish` of `BeerTaste.Web`. Only runs on `main` (push or manual dispatch) upload the artifact and deploy to the Azure Web App; PR runs stop after publish. Pushes and PRs that only change `openspec/**` do not trigger CI.
 
 ## Architecture
 
