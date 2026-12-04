@@ -1,6 +1,6 @@
 ## Context
 
-This design assumes `taster-signup` is implemented: `Tasters.validateEmail`, `TasterEdits` in `ScoringState.fs`, the `AdminConfirm` DU in `AdminView.fs`, the `?notice=` codes and the PRG pattern in the admin handlers.
+Builds on `taster-signup` (archived 2026-12-04): `Tasters.validateEmail`, `TasterEdits` in `ScoringState.fs`, the `AdminConfirm` DU in `AdminView.fs`, the `?notice=` codes and the PRG pattern in the admin handlers. Single-taster writes live in `TasterUpdates.fs`; the new single-beer functions follow the same style.
 
 **How admin works today**
 - `Users.isAdmin adminEmails user` is global: a verified email in `BeerTaste:AdminEmails`.
@@ -112,4 +112,4 @@ No data migration. Existing events have no `AdminEmail`, so only global admins c
 
 ## Open Questions
 
-- After `taster-signup` is archived, check the names this design takes from it: `TasterEdits`, `AdminConfirm`, `Tasters.validateEmail`, `noticeText`, and the delta for "Beers and tasters are frozen after Setup". Update this change to match.
+None.

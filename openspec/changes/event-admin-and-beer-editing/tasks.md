@@ -1,9 +1,5 @@
 # Tasks
 
-## 0. Prerequisite
-
-- [ ] 0.1 Confirm `taster-signup` is archived. Update this change's design and the `tasting-lifecycle` delta to the final names and texts (`TasterEdits`, `AdminConfirm`, `Tasters.validateEmail`, `noticeText`, "Beers and tasters are frozen after Setup"). Verify with `openspec validate event-admin-and-beer-editing`.
-
 ## 1. Common: event admin
 
 - [ ] 1.1 Add `AdminEmail: string option` to the `BeerTaste` record.

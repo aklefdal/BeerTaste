@@ -2,7 +2,7 @@
 
 Beers and the event's details (description, date) can only be changed today by editing the Excel workbook and pushing it with the Console. That push is also the only place an event is created. This is the next step towards the web-only tasting in `PLAN.md`. Right now only the people listed in `BeerTaste:AdminEmails` (app settings) can run an event. A host who is not one of them cannot run their own tasting without a redeploy or a settings change.
 
-This proposal assumes the change `taster-signup` is implemented and archived. It builds on its taster editing, `TasterEdits` state rules and `AdminConfirm` confirmation steps. It will be updated after `taster-signup` is archived.
+It builds on `taster-signup` (archived 2026-12-04): its taster editing, `TasterEdits` state rules and `AdminConfirm` confirmation steps.
 
 ## What Changes
 
