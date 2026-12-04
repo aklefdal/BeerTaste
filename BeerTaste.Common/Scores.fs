@@ -2,6 +2,7 @@ namespace BeerTaste.Common
 
 open System
 open System.Threading.Tasks
+open Azure
 open Azure.Data.Tables
 
 /// <summary>
@@ -18,6 +19,12 @@ type Score = {
 } with
     /// Composite row key for Azure Table Storage: "BeerId|TasterName"
     member this.RowKey = $"{this.BeerId}|{this.TasterName}"
+
+/// Score rows to write (under the new name) and delete (under the old name) when a taster is renamed.
+type RenamePlan = {
+    Write: Score list
+    Delete: Score list
+}
 
 /// <summary>
 /// Azure Table Storage operations for score data.
@@ -119,6 +126,68 @@ module Scores =
                     )
 
                 return Ok()
+        }
+
+    /// Which score rows to write and delete when a taster is renamed from oldName to newName.
+    /// Every row under oldName (empty ones included) moves to newName. If a row under newName already exists
+    /// for the beer (a retry, or a score posted during the rename), an empty old row does not overwrite it.
+    /// Other tasters' rows are never part of the plan.
+    let renamePlan (oldName: string) (newName: string) (scores: Score list) : RenamePlan =
+        let oldScores =
+            scores
+            |> List.filter (fun s -> s.TasterName = oldName)
+
+        let newValues =
+            scores
+            |> List.filter (fun s -> s.TasterName = newName)
+            |> List.map (fun s -> s.BeerId, s.ScoreValue)
+            |> Map.ofList
+
+        let keepsExisting (old: Score) =
+            old.ScoreValue.IsNone
+            && newValues
+               |> Map.tryFind old.BeerId
+               |> Option.exists Option.isSome
+
+        {
+            Write =
+                oldScores
+                |> List.filter (keepsExisting >> not)
+                |> List.map (fun s -> { s with TasterName = newName })
+            Delete = oldScores
+        }
+
+    /// Moves a taster's score rows to a new name in table transactions of at most 100 actions
+    /// (each upsert of the new row comes before the delete of the old one).
+    let moveScores (storage: BeerTasteTableStorage) (beerTasteGuid: string) (oldName: string) (newName: string) : Task =
+        task {
+            let plan = renamePlan oldName newName (fetchScores storage beerTasteGuid)
+
+            let written =
+                plan.Write
+                |> List.map (fun s -> s.BeerId, s)
+                |> Map.ofList
+
+            let actions =
+                plan.Delete
+                |> List.collect (fun old -> [
+                    match written |> Map.tryFind old.BeerId with
+                    | Some score ->
+                        TableTransactionAction(
+                            TableTransactionActionType.UpsertReplace,
+                            scoreToEntity beerTasteGuid score
+                        )
+                    | None -> ()
+                    TableTransactionAction(
+                        TableTransactionActionType.Delete,
+                        scoreToEntity beerTasteGuid old,
+                        ETag.All
+                    )
+                ])
+
+            for chunk in actions |> List.chunkBySize 100 do
+                let! _ = storage.ScoresTableClient.SubmitTransactionAsync(chunk)
+                ()
         }
 
     let hasScores (scores: Score list) : bool =

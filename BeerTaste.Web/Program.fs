@@ -481,6 +481,7 @@ let scoringPage (dc: DataCache) (storage: BeerTasteTableStorage) (token: string)
                     Scores = scores
                     CurrentBeerId = current
                     Saved = ctx.Request.Query["saved"].ToString() = "1"
+                    Registered = ScoringView.Registration.tryParse (ctx.Request.Query["registered"].ToString())
                 }
 
                 ctx.WriteHtmlView(ScoringView.view language (FormHelpers.antiforgeryInput ctx) model)
@@ -612,6 +613,16 @@ let private noticeText (t: Translations) (code: string) : string option =
     | "testsent" -> Some t.TestEmailSent
     | "testfailed" -> Some t.TestEmailFailed
     | "noverifiedemail" -> Some t.NoVerifiedEmail
+    | "tasterupdated" -> Some t.TasterUpdated
+    | "tasterremoved" -> Some t.TasterRemoved
+    | "nametaken" -> Some t.NameTaken
+    | "namemissing" -> Some t.NameRequired
+    | "nametoolong" -> Some(t.NameTooLong Tasters.MaxNameLength)
+    | "invalidname" -> Some t.NameInvalidCharacters
+    | "invalidemail" -> Some t.EmailInvalid
+    | "invalidyear" -> Some t.BirthYearInvalid
+    | "tasterlocked" -> Some t.TastersLockedWhenPresented
+    | "removelocked" -> Some t.RemoveOnlyInSetup
     | _ -> None
 
 /// Notice from the query string. "linkssent" and "resultssent" carry their numbers in `sent` and `failed`
@@ -644,9 +655,7 @@ let private renderAdmin
     (storage: BeerTasteTableStorage)
     (beerTaste: BeerTaste)
     (notice: string option)
-    (confirmFinishMissing: int option)
-    (confirmSendLinks: (int * string list) option)
-    (confirmSendResults: (int * string list) option)
+    (confirm: AdminView.AdminConfirm option)
     : Task =
     let language = getLanguage ctx
     let guid = beerTaste.BeerTasteGuid
@@ -658,11 +667,9 @@ let private renderAdmin
         Scores = Scores.fetchScores storage guid
         BaseUrl = baseUrl ctx
         Notice = notice
-        ConfirmFinishMissing = confirmFinishMissing
         QrSvg = QrCode.svg
         EmailEnabled = ctx.RequestServices.GetRequiredService<WebEmail>().Config.IsSome
-        ConfirmSendLinks = confirmSendLinks
-        ConfirmSendResults = confirmSendResults
+        Confirm = confirm
     }
 
     ctx.WriteHtmlView(AdminView.view language (pageContext ctx) (fun () -> FormHelpers.antiforgeryInput ctx) model)
@@ -673,7 +680,7 @@ let adminPage (storage: BeerTasteTableStorage) (beerTasteGuid: string) : Endpoin
 
         match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
         | None -> adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
-        | Some beerTaste -> renderAdmin ctx storage beerTaste (noticeFromQuery t ctx) None None None)
+        | Some beerTaste -> renderAdmin ctx storage beerTaste (noticeFromQuery t ctx) None)
 
 /// Common start of admin POSTs: admin check, anti-forgery and event lookup.
 let private adminPost
@@ -743,7 +750,7 @@ let postAdminState (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGu
                         (Scores.fetchScores storage beerTasteGuid)
 
                 if missing > 0 && formValue form "confirm" <> "yes" then
-                    return! renderAdmin ctx storage beerTaste None (Some missing) None None
+                    return! renderAdmin ctx storage beerTaste None (Some(AdminView.FinishMissing missing))
                 else
                     return! changeState newState
             | Some(_, Ok newState) -> return! changeState newState
@@ -875,7 +882,13 @@ let postAdminSendLinks (storage: BeerTasteTableStorage) (beerTasteGuid: string) 
                 elif recipients.IsEmpty then
                     return! withNotice "noemail"
                 elif sendToAll && formValue form "confirm" <> "yes" then
-                    return! renderAdmin ctx storage beerTaste None None (Some(recipients.Length, withoutEmail)) None
+                    return!
+                        renderAdmin
+                            ctx
+                            storage
+                            beerTaste
+                            None
+                            (Some(AdminView.SendLinks(recipients.Length, withoutEmail)))
                 else
                     let messages =
                         recipients
@@ -915,7 +928,13 @@ let postAdminSendResults (dc: DataCache) (storage: BeerTasteTableStorage) (beerT
                 if recipients.IsEmpty then
                     return! withNotice "noemail"
                 elif formValue form "confirm" <> "yes" then
-                    return! renderAdmin ctx storage beerTaste None None None (Some(recipients.Length, withoutEmail))
+                    return!
+                        renderAdmin
+                            ctx
+                            storage
+                            beerTaste
+                            None
+                            (Some(AdminView.SendResults(recipients.Length, withoutEmail)))
                 else
                     let resultsUrl = $"{baseUrl ctx}/{beerTasteGuid}/results"
 
@@ -967,6 +986,229 @@ let postAdminSendTest (storage: BeerTasteTableStorage) (beerTasteGuid: string) :
             | Some _, _ -> return! withNotice "noverifiedemail"
         })
 
+/// Large signup QR code for a projector or TV. Admin only.
+let adminSignupQr (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    requireAdmin beerTasteGuid (fun _ ctx ->
+        let language = getLanguage ctx
+
+        match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+        | None -> adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound (getTranslations language).EventNotFound
+        | Some beerTaste ->
+            let url = AdminView.signupUrl (baseUrl ctx) beerTasteGuid
+            ctx.WriteHtmlView(AdminView.signupQrView language (pageContext ctx) beerTaste url (QrCode.svg url)))
+
+/// Notice code for the first invalid field of an admin taster edit.
+let private fieldErrorCode (error: TasterFieldError) : string =
+    match error with
+    | NameMissing -> "namemissing"
+    | NameTooLong -> "nametoolong"
+    | NameInvalidCharacters -> "invalidname"
+    | EmailMissing
+    | EmailInvalid -> "invalidemail"
+    | BirthYearMissing
+    | BirthYearInvalid -> "invalidyear"
+
+/// Edits a taster's name, email and birth year (Setup, Scoring, Closed). A rename keeps token and scores.
+/// Form: originalName, name, email, birthYear.
+let postAdminTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let withNotice code =
+                seeOther $"/{beerTasteGuid}/admin?notice={code}#taster-links" ctx
+
+            if not (TasterEdits.canEdit beerTaste.ScoringState) then
+                return! withNotice "tasterlocked"
+            else
+                let originalName = formValue form "originalName"
+
+                match
+                    Tasters.validateDetails
+                        DateTime.UtcNow.Year
+                        (formValue form "name")
+                        (formValue form "email")
+                        (formValue form "birthYear")
+                with
+                | Error errors -> return! withNotice (fieldErrorCode errors.Head)
+                | Ok updated ->
+                    let tasters = Tasters.fetchTasters storage beerTasteGuid
+
+                    let others =
+                        tasters
+                        |> List.filter (fun t -> t.Name <> originalName)
+
+                    if others.Length = tasters.Length then
+                        return! withNotice "unknown"
+                    elif Tasters.nameTaken others updated.Name then
+                        return! withNotice "nametaken"
+                    else
+                        let! result = TasterUpdates.updateTaster storage beerTasteGuid originalName updated
+                        dc.Invalidate beerTasteGuid
+
+                        match result with
+                        | Ok _ -> return! withNotice "tasterupdated"
+                        | Error NameTaken -> return! withNotice "nametaken"
+                        | Error TasterNotFound -> return! withNotice "unknown"
+        })
+
+/// Removes a taster after a confirmation step. Only in Setup. Form: taster = name, confirm = yes.
+let postAdminRemoveTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let withNotice code =
+                seeOther $"/{beerTasteGuid}/admin?notice={code}#taster-links" ctx
+
+            if not (TasterEdits.canAddOrRemove beerTaste.ScoringState) then
+                return! withNotice "removelocked"
+            else
+                let tasterName = formValue form "taster"
+
+                match
+                    Tasters.fetchTasters storage beerTasteGuid
+                    |> List.tryFind (fun t -> t.Name = tasterName)
+                with
+                | None -> return! withNotice "unknown"
+                | Some taster when formValue form "confirm" <> "yes" ->
+                    return! renderAdmin ctx storage beerTaste None (Some(AdminView.RemoveTaster taster.Name))
+                | Some taster ->
+                    do! Tasters.removeTaster storage beerTasteGuid taster
+                    dc.Invalidate beerTasteGuid
+                    return! withNotice "tasterremoved"
+        })
+
+// ---------------------------------------------------------------------------
+// Taster signup: /{guid}/join
+// ---------------------------------------------------------------------------
+
+/// Sends one email if SMTP is configured. True when it was sent; failures are logged by sendAndReport.
+let private sendOne (ctx: HttpContext) (what: string) (message: EmailMessage) : Task<bool> =
+    task {
+        match ctx.RequestServices.GetRequiredService<WebEmail>().Config with
+        | None -> return false
+        | Some emailConfig ->
+            let! sent, _ = sendAndReport ctx emailConfig what [ message ]
+            return sent = 1
+    }
+
+let private signupNotFound (ctx: HttpContext) : Task =
+    let language = getLanguage ctx
+    let t = getTranslations language
+    ctx.SetStatusCode StatusCodes.Status404NotFound
+    ctx.WriteHtmlView(SignupView.messageView language t.PageNotFound t.EventNotFound)
+
+/// Runs the handler for a known event (read from storage, as the state changes during the event); 404 otherwise.
+let private withSignupEvent
+    (storage: BeerTasteTableStorage)
+    (beerTasteGuid: string)
+    (handler: BeerTaste -> HttpContext -> Task)
+    : EndpointHandler =
+    fun ctx ->
+        // The page changes with the event's state, and the redirect target holds a secret token
+        setNoLeakHeaders ctx
+
+        if not (isGuid beerTasteGuid) then
+            signupNotFound ctx
+        else
+            match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+            | None -> signupNotFound ctx
+            | Some beerTaste -> handler beerTaste ctx
+
+let signupPage (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    withSignupEvent storage beerTasteGuid (fun beerTaste ctx ->
+        let language = getLanguage ctx
+
+        if not (TasterEdits.canAddOrRemove beerTaste.ScoringState) then
+            ctx.WriteHtmlView(SignupView.closedView language beerTaste.ShortName)
+        else
+            let model: SignupView.SignupModel = {
+                BeerTasteGuid = beerTasteGuid
+                EventName = beerTaste.ShortName
+                Values = SignupView.SignupValues.empty
+                Errors = []
+                NameTaken = false
+            }
+
+            ctx.WriteHtmlView(SignupView.formView language (FormHelpers.antiforgeryInput ctx) model))
+
+/// Registers a taster: validation, duplicate email (resend the existing link), unique name, insert, confirmation
+/// email, then 303 to the new taster's scoring page.
+let postSignup (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    withSignupEvent storage beerTasteGuid (fun beerTaste ctx ->
+        task {
+            let language = getLanguage ctx
+            let t = getTranslations language
+
+            match! FormHelpers.validateAntiforgery ctx with
+            | Error _ ->
+                ctx.SetStatusCode StatusCodes.Status400BadRequest
+                return! ctx.WriteHtmlView(SignupView.messageView language t.SignupPageTitle t.RequestRejected)
+            | Ok() when not (TasterEdits.canAddOrRemove beerTaste.ScoringState) ->
+                ctx.SetStatusCode StatusCodes.Status409Conflict
+                return! ctx.WriteHtmlView(SignupView.closedView language beerTaste.ShortName)
+            | Ok() ->
+                let! form = ctx.Request.ReadFormAsync()
+
+                let values: SignupView.SignupValues = {
+                    Name = formValue form "name"
+                    Email = formValue form "email"
+                    BirthYear = formValue form "birthYear"
+                }
+
+                let showForm (errors: TasterFieldError list) (nameTaken: bool) : Task =
+                    ctx.SetStatusCode StatusCodes.Status422UnprocessableEntity
+
+                    let model: SignupView.SignupModel = {
+                        BeerTasteGuid = beerTasteGuid
+                        EventName = beerTaste.ShortName
+                        Values = values
+                        Errors = errors
+                        NameTaken = nameTaken
+                    }
+
+                    ctx.WriteHtmlView(SignupView.formView language (FormHelpers.antiforgeryInput ctx) model)
+
+                let scoringLinkEmail (taster: Taster) (email: string) (token: string) : EmailMessage = {
+                    To = email
+                    ToName = taster.Name
+                    Subject = t.SignupEmailSubject beerTaste.ShortName
+                    Body = t.SignupEmailBody taster.Name beerTaste.ShortName $"{baseUrl ctx}/score/{token}"
+                }
+
+                match Tasters.validateSignup DateTime.UtcNow.Year values.Name values.Email values.BirthYear with
+                | Error errors -> return! showForm errors false
+                | Ok taster ->
+                    let tasters = Tasters.fetchTasters storage beerTasteGuid
+                    let email = taster.Email |> Option.defaultValue ""
+
+                    match Tasters.findByEmail tasters email with
+                    | Some existing ->
+                        // Send the existing link to the address; never show it, or the existing name, on screen
+                        let! sent =
+                            match existing.Token with
+                            | Some token -> sendOne ctx "signup link again" (scoringLinkEmail existing email token)
+                            | None -> Task.FromResult false
+
+                        return! ctx.WriteHtmlView(SignupView.checkEmailView language beerTaste.ShortName sent)
+                    | None when Tasters.nameTaken tasters taster.Name -> return! showForm [] true
+                    | None ->
+                        match! Tasters.addTaster storage beerTasteGuid taster with
+                        | Error _ -> return! showForm [] true
+                        | Ok added ->
+                            dc.Invalidate beerTasteGuid
+                            let token = added.Token |> Option.defaultValue ""
+                            let! sent = sendOne ctx "signup confirmation" (scoringLinkEmail added email token)
+
+                            let registered =
+                                ScoringView.Registration.toQueryValue (
+                                    if sent then
+                                        ScoringView.EmailSent
+                                    else
+                                        ScoringView.EmailFailed
+                                )
+
+                            return! seeOther $"/score/{token}?registered={registered}" ctx
+        }
+        :> Task)
+
 let endpoints (dc: DataCache) storage =
     // Results pages and the score table are hidden from non-admins until the event is presented
     let resultsGate (handler: string -> EndpointHandler) (beerTasteGuid: string) =
@@ -978,6 +1220,7 @@ let endpoints (dc: DataCache) storage =
             route "/auth/me" getAuthMe
             routef "/score/{%s}" (scoringPage dc storage)
             routef "/{%s}/admin" (adminPage storage)
+            routef "/{%s}/admin/signup-qr" (adminSignupQr storage)
             routef "/{%s}/results" (resultsGate resultsIndex)
             routef "/{%s}/results/bestbeers" (resultsGate (bestBeers dc))
             routef "/{%s}/results/controversial" (resultsGate (controversial dc))
@@ -988,6 +1231,7 @@ let endpoints (dc: DataCache) storage =
             routef "/{%s}/results/oldmanbeers" (resultsGate (oldManBeers dc))
             routef "/{%s}/beers" (beersView dc)
             routef "/{%s}/tasters" (tastersView dc)
+            routef "/{%s}/join" (signupPage storage)
             routef "/{%s}/scores" (resultsGate (scoresView dc))
             routef "/{%s}" (beerTasteView dc)
         ]
@@ -995,11 +1239,14 @@ let endpoints (dc: DataCache) storage =
             route "/auth/session" postAuthSession
             route "/auth/logout" postAuthLogout
             routef "/score/{%s}" (postScore dc storage)
+            routef "/{%s}/join" (postSignup dc storage)
             routef "/{%s}/admin/state" (postAdminState dc storage)
             routef "/{%s}/admin/score" (postAdminScore dc storage)
             routef "/{%s}/admin/send-links" (postAdminSendLinks storage)
             routef "/{%s}/admin/send-results" (postAdminSendResults dc storage)
             routef "/{%s}/admin/send-test" (postAdminSendTest storage)
+            routef "/{%s}/admin/taster" (postAdminTaster dc storage)
+            routef "/{%s}/admin/remove-taster" (postAdminRemoveTaster dc storage)
         ]
     ]
 

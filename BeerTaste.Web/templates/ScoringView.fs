@@ -7,6 +7,23 @@ open BeerTaste.Common
 open BeerTaste.Web.Localization
 open BeerTaste.Web.Templates.ScoringLayout
 
+/// Outcome of the confirmation email right after a signup (from ?registered=sent|failed).
+type Registration =
+    | EmailSent
+    | EmailFailed
+
+module Registration =
+    let tryParse (value: string) : Registration option =
+        match value with
+        | "sent" -> Some EmailSent
+        | "failed" -> Some EmailFailed
+        | _ -> None
+
+    let toQueryValue (registration: Registration) : string =
+        match registration with
+        | EmailSent -> "sent"
+        | EmailFailed -> "failed"
+
 type ScoringModel = {
     Token: string
     /// The event, used for the results link once the results are presented
@@ -22,12 +39,19 @@ type ScoringModel = {
     CurrentBeerId: int option
     /// True right after a score was saved (Post/Redirect/Get with ?saved=1)
     Saved: bool
+    /// Some right after a signup: shows the "you are registered" confirmation
+    Registered: Registration option
 }
 
 let private header (t: Translations) (model: ScoringModel) : HtmlElement =
     Fragment() {
         p (class' = "event") { model.EventName }
         h1 () { t.Greeting model.TasterName }
+
+        match model.Registered with
+        | Some EmailSent -> p(class' = "status saved").attr("role", "status") { t.RegisteredEmailSent }
+        | Some EmailFailed -> p(class' = "status").attr("role", "status") { t.RegisteredEmailFailed }
+        | None -> Fragment()
     }
 
 let private beerDetails (beer: Beer) =

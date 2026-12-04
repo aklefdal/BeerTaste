@@ -58,6 +58,18 @@ a { color: #000; }
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
+.field { margin: 16px 0; }
+.field label { display: block; font-weight: bold; margin-bottom: 4px; }
+.field .hint { display: block; font-size: 0.9em; margin: 0 0 6px; }
+.field input {
+  display: block; width: 100%; min-height: 56px; padding: 8px 12px; font: inherit; color: #000; background: #fff;
+  border: 3px solid #000; border-radius: 8px;
+}
+.field input[aria-invalid="true"] { border-style: dashed; border-width: 4px; }
+.field .error, .errors { font-weight: bold; margin: 6px 0 0; }
+.field .error::before { content: "⚠ "; }
+.errors { padding: 8px 12px; border: 3px dashed #000; }
+button.button { width: 100%; font: inherit; font-weight: bold; cursor: pointer; background: #000; color: #fff; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 8px; border-bottom: 2px solid #000; vertical-align: top; }
 td.value { text-align: right; font-weight: bold; white-space: nowrap; }

@@ -171,3 +171,201 @@ module AssignTokensTests =
         let result = Tasters.assignTokens existing incoming (counter ())
 
         Assert.Equal(Some "ola-token", result.Head.Token)
+
+module ValidationTests =
+    let year = 2026
+
+    [<Fact>]
+    let ``name is trimmed`` () =
+        Assert.Equal(Ok "Kari", Tasters.validateName "  Kari  ")
+
+    [<Theory>]
+    [<InlineData("")>]
+    [<InlineData("   ")>]
+    let ``empty name is missing`` (name: string) =
+        Assert.Equal(Error NameMissing, Tasters.validateName name)
+
+    [<Fact>]
+    let ``null name is missing`` () =
+        Assert.Equal(Error NameMissing, Tasters.validateName null)
+
+    [<Fact>]
+    let ``name of 40 characters is accepted and 41 is too long`` () =
+        Assert.Equal(Ok(String('a', 40)), Tasters.validateName (String('a', 40)))
+        Assert.Equal(Error NameTooLong, Tasters.validateName (String('a', 41)))
+
+    [<Fact>]
+    let ``length is counted after trimming`` () =
+        Assert.Equal(Ok(String('a', 40)), Tasters.validateName ("  " + String('a', 40) + "  "))
+
+    [<Theory>]
+    [<InlineData("Ola|Nordmann")>]
+    [<InlineData("Ola/Nordmann")>]
+    [<InlineData("Ola\\Nordmann")>]
+    [<InlineData("Ola#1")>]
+    [<InlineData("Ola?")>]
+    [<InlineData("Ola\tNordmann")>]
+    [<InlineData("Ola\u0007x")>]
+    [<InlineData("Ola\u0085Nordmann")>]
+    let ``forbidden characters are rejected`` (name: string) =
+        Assert.Equal(Error NameInvalidCharacters, Tasters.validateName name)
+
+    [<Fact>]
+    let ``ordinary names with spaces, dots and letters are accepted`` () =
+        Assert.Equal(Ok "Per H.", Tasters.validateName "Per H.")
+        Assert.Equal(Ok "Åse Ødegård-Æsøy", Tasters.validateName "Åse Ødegård-Æsøy")
+
+    [<Fact>]
+    let ``email is trimmed`` () =
+        Assert.Equal(Ok "kari@example.com", Tasters.validateEmail " kari@example.com ")
+
+    [<Fact>]
+    let ``empty email is missing`` () =
+        Assert.Equal(Error EmailMissing, Tasters.validateEmail "  ")
+
+    [<Theory>]
+    [<InlineData("kari")>]
+    [<InlineData("kari@")>]
+    [<InlineData("@example.com")>]
+    [<InlineData("kari@example")>]
+    [<InlineData("kari@example.")>]
+    [<InlineData("kari@@example.com")>]
+    [<InlineData("kari nordmann@example.com")>]
+    let ``badly shaped email is invalid`` (email: string) =
+        Assert.Equal(Error EmailInvalid, Tasters.validateEmail email)
+
+    [<Fact>]
+    let ``birth years 1900 and the current year are accepted`` () =
+        Assert.Equal(Ok 1900, Tasters.validateBirthYear year "1900")
+        Assert.Equal(Ok year, Tasters.validateBirthYear year (string year))
+        Assert.Equal(Ok 1985, Tasters.validateBirthYear year " 1985 ")
+
+    [<Theory>]
+    [<InlineData("1899")>]
+    [<InlineData("2027")>]
+    [<InlineData("3025")>]
+    [<InlineData("-1985")>]
+    [<InlineData("+1985")>]
+    [<InlineData("1985.0")>]
+    [<InlineData("nineteen")>]
+    let ``other birth years are invalid`` (input: string) =
+        Assert.Equal(Error BirthYearInvalid, Tasters.validateBirthYear year input)
+
+    [<Fact>]
+    let ``empty birth year is missing`` () =
+        Assert.Equal(Error BirthYearMissing, Tasters.validateBirthYear year "")
+
+    [<Fact>]
+    let ``valid signup gives a taster without token`` () =
+        Assert.Equal(
+            Ok {
+                Name = "Kari"
+                Email = Some "kari@example.com"
+                BirthYear = Some 1985
+                Token = None
+            },
+            Tasters.validateSignup year " Kari " "kari@example.com" "1985"
+        )
+
+    [<Fact>]
+    let ``signup requires every field and reports all errors`` () =
+        Assert.Equal(
+            Error [
+                NameMissing
+                EmailMissing
+                BirthYearMissing
+            ],
+            Tasters.validateSignup year "" "" ""
+        )
+
+    [<Fact>]
+    let ``signup reports only the invalid fields`` () =
+        Assert.Equal(Error [ EmailMissing ], Tasters.validateSignup year "Kari" "" "1985")
+
+    [<Fact>]
+    let ``details allow empty email and birth year`` () =
+        Assert.Equal(Ok(makeTaster "Kari" None), Tasters.validateDetails year "Kari" " " "")
+
+    [<Fact>]
+    let ``details reject given but invalid email and birth year`` () =
+        Assert.Equal(Error [ EmailInvalid; BirthYearInvalid ], Tasters.validateDetails year "Kari" "kari@" "3025")
+
+    [<Fact>]
+    let ``details still require a name`` () =
+        Assert.Equal(Error [ NameMissing ], Tasters.validateDetails year "" "" "")
+
+module LookupTests =
+    let tasters = [
+        {
+            makeTaster "Ola" None with
+                Email = Some "Ola@Example.com"
+        }
+        makeTaster "Kari" None
+    ]
+
+    [<Fact>]
+    let ``nameTaken ignores case and surrounding spaces`` () =
+        Assert.True(Tasters.nameTaken tasters " ola ")
+        Assert.True(Tasters.nameTaken tasters "KARI")
+
+    [<Fact>]
+    let ``nameTaken is false for a new name`` () =
+        Assert.False(Tasters.nameTaken tasters "Olav")
+
+    [<Fact>]
+    let ``findByEmail ignores case and surrounding spaces`` () =
+        Assert.Equal(
+            Some "Ola",
+            Tasters.findByEmail tasters " ola@example.COM "
+            |> Option.map _.Name
+        )
+
+    [<Fact>]
+    let ``findByEmail finds nothing for unknown or empty email`` () =
+        Assert.Equal(None, Tasters.findByEmail tasters "per@example.com")
+        Assert.Equal(None, Tasters.findByEmail tasters "")
+
+module SingleTasterTests =
+    [<Fact>]
+    let ``new taster entity has a token, email and birth year`` () =
+        let taster = {
+            makeTaster "Kari" (Some 1985) with
+                Email = Some "kari@example.com"
+        }
+
+        let entity =
+            taster
+            |> Tasters.withNewToken (counter ())
+            |> Tasters.tasterToEntity "event-guid"
+
+        Assert.Equal("event-guid", entity.PartitionKey)
+        Assert.Equal("Kari", entity.RowKey)
+        Assert.Equal("new-1", entity.GetString("Token"))
+        Assert.Equal("kari@example.com", entity.GetString("Email"))
+        Assert.Equal(Nullable 1985, entity.GetInt32("BirthYear"))
+
+    [<Fact>]
+    let ``edited taster keeps the stored token`` () =
+        let existing =
+            {
+                makeTaster "Beerlover69" (Some 1980) with
+                    Email = Some "per@example.com"
+            }
+            |> withToken "per-token"
+
+        // A token submitted with the edit is never used
+        let updated =
+            {
+                makeTaster "Per H." (Some 1981) with
+                    Email = Some "per.h@example.com"
+            }
+            |> withToken "forged"
+
+        let entity =
+            Tasters.withDetails existing updated
+            |> Tasters.tasterToEntity "event-guid"
+
+        Assert.Equal("Per H.", entity.RowKey)
+        Assert.Equal("per-token", entity.GetString("Token"))
+        Assert.Equal("per.h@example.com", entity.GetString("Email"))
+        Assert.Equal(Nullable 1981, entity.GetInt32("BirthYear"))

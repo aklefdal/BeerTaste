@@ -26,6 +26,7 @@
         <Compile Include="templates/BeerTasteView.fs"/>
         <Compile Include="templates/ScoringLayout.fs"/>
         <Compile Include="templates/ScoringView.fs"/>
+        <Compile Include="templates/SignupView.fs"/>
         <Compile Include="templates/AdminView.fs"/>
         <Compile Include="QrCode.fs"/>
         <Compile Include="FirebaseAuth.fs"/>

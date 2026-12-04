@@ -14,6 +14,7 @@
     <Compile Include="Users.fs" />
     <Compile Include="Sessions.fs" />
     <Compile Include="Scores.fs" />
+    <Compile Include="TasterUpdates.fs" />
     <Compile Include="Email.fs" />
     <Compile Include="Results.fs" />
   </ItemGroup>

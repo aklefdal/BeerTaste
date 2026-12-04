@@ -407,6 +407,13 @@ dotnet fsi BeerTaste.Report.fsx
 | Web page template | Web | templates/*.fs | Oxpecker exclusive to Web |
 | Configuration loading | Console | Configuration.fs | Console-specific setup |
 
+## Taster Signup and Editing (Web)
+
+- Public signup: `GET|POST /{guid}/join` (`SignupView.fs` on `ScoringLayout`, no JS needed, anti-forgery). Only open in `Setup`. A duplicate email resends the existing scoring link by email and never shows it; a taken name (case-insensitive) is refused. Success emails the link and redirects (303) to `/score/{token}?registered=sent|failed`.
+- Admin dashboard: Signup section in `Setup` (QR code, copyable link, large view at `GET /{guid}/admin/signup-qr`); `POST /{guid}/admin/taster` edits name/email/birth year in `Setup`/`Scoring`/`Closed`; `POST /{guid}/admin/remove-taster` removes a taster in `Setup` after a confirm step.
+- Common: pure validation `Tasters.validateSignup`/`validateDetails`/`nameTaken`/`findByEmail`; storage `Tasters.addTaster`, `Tasters.removeTaster`, `TasterUpdates.updateTaster` (a rename keeps the token and moves the scores via `Scores.renamePlan`/`moveScores`); state rules `TasterEdits.canEdit`/`canAddOrRemove`.
+- **Warning:** the Console Tasters push replaces all tasters, including those who signed up on the web.
+
 ## Code Formatting
 
 All F# code uses:

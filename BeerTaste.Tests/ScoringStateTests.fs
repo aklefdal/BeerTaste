@@ -177,3 +177,17 @@ module CanWriteTests =
     [<MemberData(nameof cases)>]
     let ``canWrite follows actor and state`` (actor: Actor) (state: ScoringState) (expected: bool) =
         Assert.Equal(expected, ScoreWrites.canWrite actor state)
+
+module TasterEditsTests =
+    let cases: obj array seq = [
+        [| Setup; true; true |]
+        [| Scoring; true; false |]
+        [| Closed; true; false |]
+        [| Presented; false; false |]
+    ]
+
+    [<Theory>]
+    [<MemberData(nameof cases)>]
+    let ``canEdit and canAddOrRemove follow state`` (state: ScoringState) (canEdit: bool) (canAddOrRemove: bool) =
+        Assert.Equal(canEdit, TasterEdits.canEdit state)
+        Assert.Equal(canAddOrRemove, TasterEdits.canAddOrRemove state)

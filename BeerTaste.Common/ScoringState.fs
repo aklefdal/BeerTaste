@@ -61,6 +61,18 @@ module ScoreWrites =
         | Actor.Admin, (Scoring | Closed) -> true
         | _ -> false
 
+module TasterEdits =
+    /// The admin may edit a taster's name, email and birth year until the results are presented.
+    let canEdit (state: ScoringState) : bool =
+        match state with
+        | Setup
+        | Scoring
+        | Closed -> true
+        | Presented -> false
+
+    /// Tasters are only added (signup) or removed (admin) before scoring opens.
+    let canAddOrRemove (state: ScoringState) : bool = state = Setup
+
 module ResultsVisibility =
     /// Results and the score table are shown to admins in every state, and to everyone once presented.
     let canSee (isAdmin: bool) (state: ScoringState) : bool = isAdmin || state = Presented

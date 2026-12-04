@@ -169,3 +169,91 @@ module ValueValidationTests =
     [<InlineData("6.5")>]
     let ``invalid input is rejected`` (input: string) =
         Assert.True(Result.isError (Scores.parseValue input))
+
+module RenamePlanTests =
+    let scores = [
+        makeScore 1 "Per" (Some 7)
+        makeScore 2 "Per" None
+        makeScore 3 "Per" (Some 10)
+        makeScore 1 "Kari" (Some 5)
+        makeScore 2 "Kari" None
+    ]
+
+    [<Fact>]
+    let ``every score of the old name is written under the new name with the same value`` () =
+        let plan = Scores.renamePlan "Per" "Per H." scores
+
+        Assert.Equal<Score list>(
+            [
+                makeScore 1 "Per H." (Some 7)
+                makeScore 2 "Per H." None
+                makeScore 3 "Per H." (Some 10)
+            ],
+            plan.Write
+        )
+
+    [<Fact>]
+    let ``every score of the old name is deleted`` () =
+        let plan = Scores.renamePlan "Per" "Per H." scores
+
+        Assert.Equal<Score list>(
+            scores
+            |> List.filter (fun s -> s.TasterName = "Per"),
+            plan.Delete
+        )
+
+    [<Fact>]
+    let ``nothing remains under the old name after the plan`` () =
+        let plan = Scores.renamePlan "Per" "Per H." scores
+        let deleted = plan.Delete |> List.map _.RowKey |> Set.ofList
+
+        let after =
+            (scores
+             |> List.filter (fun s -> not (deleted.Contains s.RowKey)))
+            @ plan.Write
+
+        Assert.DoesNotContain(after, (fun s -> s.TasterName = "Per"))
+
+        Assert.Equal(
+            3,
+            after
+            |> List.filter (fun s -> s.TasterName = "Per H.")
+            |> List.length
+        )
+
+    [<Fact>]
+    let ``other tasters' scores are untouched`` () =
+        let plan = Scores.renamePlan "Per" "Per H." scores
+
+        Assert.DoesNotContain(plan.Write @ plan.Delete, (fun s -> s.TasterName = "Kari"))
+
+    [<Fact>]
+    let ``a taster without scores gives an empty plan`` () =
+        let plan = Scores.renamePlan "Ola" "Olav" scores
+
+        Assert.Empty(plan.Write)
+        Assert.Empty(plan.Delete)
+
+    [<Fact>]
+    let ``on a retry an empty old row does not overwrite a value under the new name`` () =
+        let partial = [
+            makeScore 1 "Per H." (Some 7)
+            makeScore 1 "Per" None
+            makeScore 2 "Per" (Some 4)
+        ]
+
+        let plan = Scores.renamePlan "Per" "Per H." partial
+
+        Assert.Equal<Score list>([ makeScore 2 "Per H." (Some 4) ], plan.Write)
+        Assert.Equal(2, plan.Delete.Length)
+
+    [<Fact>]
+    let ``a value posted under the old name during the rename wins`` () =
+        let partial = [
+            makeScore 1 "Per H." (Some 7)
+            makeScore 1 "Per" (Some 8)
+        ]
+
+        let plan = Scores.renamePlan "Per" "Per H." partial
+
+        Assert.Equal<Score list>([ makeScore 1 "Per H." (Some 8) ], plan.Write)

@@ -6,6 +6,17 @@ open BeerTaste.Common
 open BeerTaste.Web.Templates.Layout
 open BeerTaste.Web.Localization
 
+/// A confirmation step the admin must answer before an action is carried out.
+type AdminConfirm =
+    /// Finish scoring although this many scores are missing
+    | FinishMissing of missing: int
+    /// Send scoring links to this many tasters; the names have no email address
+    | SendLinks of count: int * withoutEmail: string list
+    /// Send the results email to this many tasters; the names have no email address
+    | SendResults of count: int * withoutEmail: string list
+    /// Remove the taster with this name
+    | RemoveTaster of name: string
+
 type AdminModel = {
     BeerTaste: BeerTaste
     Beers: Beer list
@@ -15,17 +26,16 @@ type AdminModel = {
     BaseUrl: string
     /// An already translated message to show at the top of the page
     Notice: string option
-    /// Some missing-count when the admin must confirm finishing with missing scores
-    ConfirmFinishMissing: int option
     /// Renders a QR code for a URL as inline SVG
     QrSvg: string -> string
     /// True when SMTP is configured, so taster links can be sent by email
     EmailEnabled: bool
-    /// Some (recipient count, names of tasters without email) when the admin must confirm sending links to all
-    ConfirmSendLinks: (int * string list) option
-    /// Some (recipient count, names of tasters without email) when the admin must confirm sending the results
-    ConfirmSendResults: (int * string list) option
+    /// Some when the admin must confirm an action before it is carried out
+    Confirm: AdminConfirm option
 }
+
+/// The public signup URL of an event.
+let signupUrl (baseUrl: string) (beerTasteGuid: string) = $"{baseUrl}/{beerTasteGuid}/join"
 
 /// The results email is sent only after the results are presented.
 let canSendResults (state: ScoringState) = state = Presented
@@ -69,6 +79,8 @@ let private styles =
 .taster-link { width: 22em; max-width: 100%; }
 form.send-links { display: inline-block; }
 .qr svg { width: 220px; height: 220px; background: #fff; }
+.taster-edit form { display: grid; gap: 4px; max-width: 22em; margin: 8px 0; }
+.taster-edit button { justify-self: start; margin-top: 6px; }
 """
 
 let stateLabel (t: Translations) (state: ScoringState) =
@@ -108,8 +120,8 @@ let private lifecycle (t: Translations) (antiforgery: unit -> HtmlElement) (mode
         h2 () { t.ScoringStateLabel }
         p (class' = "admin-state") { strong () { stateLabel t model.BeerTaste.ScoringState } }
 
-        match model.ConfirmFinishMissing with
-        | Some missing ->
+        match model.Confirm with
+        | Some(FinishMissing missing) ->
             div(class' = "admin-confirm").attr("role", "alertdialog") {
                 p () { strong () { t.ConfirmFinish missing } }
 
@@ -122,7 +134,7 @@ let private lifecycle (t: Translations) (antiforgery: unit -> HtmlElement) (mode
                     a (href = $"/{guid}/admin") { t.Cancel }
                 }
             }
-        | None ->
+        | _ ->
             div (class' = "admin-actions") {
                 match model.BeerTaste.ScoringState with
                 | Setup -> stateForm guid antiforgery "open" t.OpenScoring
@@ -237,6 +249,99 @@ let private sendLinksForm
         button (type' = "submit") { label }
     }
 
+/// Edit form (name, email, birth year) for a taster until the results are presented, and Remove in Setup.
+let private tasterEdit
+    (t: Translations)
+    (antiforgery: unit -> HtmlElement)
+    (model: AdminModel)
+    (taster: Taster)
+    : HtmlElement =
+    let guid = model.BeerTaste.BeerTasteGuid
+    let state = model.BeerTaste.ScoringState
+    // Unique ids per taster row; the index keeps them valid HTML ids whatever the name contains
+    let index =
+        model.Tasters
+        |> List.findIndex (fun x -> x.Name = taster.Name)
+
+    let fieldId name = $"taster-{index}-{name}"
+
+    Fragment() {
+        if TasterEdits.canEdit state then
+            details (class' = "taster-edit") {
+                summary () { $"{t.EditTaster} {taster.Name}" }
+
+                form (method = "post", action = $"/{guid}/admin/taster") {
+                    antiforgery ()
+                    input (type' = "hidden", name = "originalName", value = taster.Name)
+
+                    label().attr("for", fieldId "name") { t.Name }
+
+                    input(type' = "text", id = fieldId "name", name = "name", value = taster.Name)
+                        .attr("required", "required")
+                        .attr("maxlength", string Tasters.MaxNameLength)
+
+                    label().attr("for", fieldId "email") { t.Email }
+
+                    input (
+                        type' = "email",
+                        id = fieldId "email",
+                        name = "email",
+                        value = (taster.Email |> Option.defaultValue "")
+                    )
+
+                    label().attr("for", fieldId "birthYear") { t.BirthYear }
+
+                    input(
+                        type' = "text",
+                        id = fieldId "birthYear",
+                        name = "birthYear",
+                        value =
+                            (taster.BirthYear
+                             |> Option.map string
+                             |> Option.defaultValue "")
+                    )
+                        .attr("inputmode", "numeric")
+                        .attr("maxlength", "4")
+
+                    button (type' = "submit") { t.Save }
+                }
+            }
+
+        if TasterEdits.canAddOrRemove state then
+            form (method = "post", action = $"/{guid}/admin/remove-taster", class' = "send-links") {
+                antiforgery ()
+                input (type' = "hidden", name = "taster", value = taster.Name)
+                button (type' = "submit") { $"{t.RemoveTaster} {taster.Name}" }
+            }
+    }
+
+/// Signup QR code and link, shown only while guests can sign up (Setup).
+let private signup (t: Translations) (model: AdminModel) : HtmlElement =
+    let guid = model.BeerTaste.BeerTasteGuid
+
+    if not (TasterEdits.canAddOrRemove model.BeerTaste.ScoringState) then
+        Fragment()
+    else
+        let url = signupUrl model.BaseUrl guid
+
+        section (id = "signup") {
+            h2 () { t.SignupSection }
+            p () { t.SignupSectionHelp }
+
+            p () {
+                input(type' = "text", value = url, class' = "taster-link")
+                    .attr("readonly", "readonly")
+                    .attr("aria-label", $"{t.SignupLink}: {url}")
+
+                raw " "
+                button(type' = "button").attr("data-copy", url).attr("data-copied-text", t.Copied) { t.CopyLink }
+                raw " "
+                a (href = $"/{guid}/admin/signup-qr") { t.ShowLargeQrCode }
+            }
+
+            div (class' = "qr") { raw (model.QrSvg url) }
+        }
+
 let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (model: AdminModel) : HtmlElement =
     let guid = model.BeerTaste.BeerTasteGuid
 
@@ -247,11 +352,28 @@ let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (mo
     section (id = "taster-links") {
         h2 () { t.TasterLinks }
 
+        match model.Confirm with
+        | Some(RemoveTaster name) when TasterEdits.canAddOrRemove model.BeerTaste.ScoringState ->
+            div(class' = "admin-confirm").attr("role", "alertdialog") {
+                p () { strong () { t.ConfirmRemoveTaster name } }
+
+                form (method = "post", action = $"/{guid}/admin/remove-taster", class' = "send-links") {
+                    antiforgery ()
+                    input (type' = "hidden", name = "taster", value = name)
+                    input (type' = "hidden", name = "confirm", value = "yes")
+                    button (type' = "submit") { t.ConfirmRemoveTasterButton }
+                }
+
+                raw " "
+                a (href = $"/{guid}/admin#taster-links") { t.Cancel }
+            }
+        | _ -> Fragment()
+
         if not model.EmailEnabled then
             p () { t.EmailNotConfigured }
         elif sendingAllowed then
-            match model.ConfirmSendLinks with
-            | Some(count, withoutEmail) ->
+            match model.Confirm with
+            | Some(SendLinks(count, withoutEmail)) ->
                 div(class' = "admin-confirm").attr("role", "alertdialog") {
                     p () { strong () { t.ConfirmSendLinks count } }
 
@@ -262,7 +384,7 @@ let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (mo
                     raw " "
                     a (href = $"/{guid}/admin#taster-links") { t.Cancel }
                 }
-            | None -> div (class' = "admin-actions") { sendLinksForm guid antiforgery "" false t.SendLinksToAll }
+            | _ -> div (class' = "admin-actions") { sendLinksForm guid antiforgery "" false t.SendLinksToAll }
 
         table () {
             tbody () {
@@ -305,6 +427,8 @@ let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (mo
                                     div (class' = "qr") { raw (model.QrSvg url) }
                                 }
                             }
+
+                        td () { tasterEdit t antiforgery model taster }
                     }
             }
         }
@@ -344,8 +468,8 @@ let private resultsEmail (t: Translations) (antiforgery: unit -> HtmlElement) (m
             if not model.EmailEnabled then
                 p () { t.EmailNotConfigured }
             else
-                match model.ConfirmSendResults with
-                | Some(count, withoutEmail) when canSendResults state ->
+                match model.Confirm with
+                | Some(SendResults(count, withoutEmail)) when canSendResults state ->
                     div(class' = "admin-confirm").attr("role", "alertdialog") {
                         p () { strong () { t.ConfirmSendResults count } }
 
@@ -387,8 +511,30 @@ let view (language: Language) (page: PageContext) (antiforgery: unit -> HtmlElem
         lifecycle t antiforgery model
         resultsEmail t antiforgery model
         matrix t antiforgery model
+        signup t model
         tasterLinks t antiforgery model
         script (src = "/js/admin.js") { () }
+    ]
+
+/// Large signup QR code for a projector or TV (admin only).
+let signupQrView (language: Language) (page: PageContext) (beerTaste: BeerTaste) (url: string) (qrSvg: string) =
+    let t = getTranslations language
+
+    layout $"{t.SignupSection} – {beerTaste.ShortName}" beerTaste.BeerTasteGuid language page [
+        style () {
+            raw
+                """
+.signup-qr { text-align: center; }
+.signup-qr svg { width: min(75vh, 90vw); height: min(75vh, 90vw); background: #fff; }
+.signup-qr .url { font-size: 1.4em; font-weight: bold; overflow-wrap: anywhere; }
+"""
+        }
+
+        div (class' = "signup-qr") {
+            h1 () { $"{beerTaste.ShortName}: {t.ScanToJoin}" }
+            div () { raw qrSvg }
+            p (class' = "url") { url }
+        }
     ]
 
 /// Shown (status 401) when nobody is logged in.

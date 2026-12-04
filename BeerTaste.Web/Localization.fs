@@ -168,6 +168,49 @@ type Translations = {
     ResultsEmailSubject: string -> string
     /// taster name -> event name -> results URL -> plain-text body
     ResultsEmailBody: string -> string -> string -> string
+    // Taster signup page (/{guid}/join)
+    SignupPageTitle: string
+    SignupHeading: string
+    SignupIntro: string
+    SignupName: string
+    SignupNameHint: string
+    SignupEmail: string
+    SignupEmailHint: string
+    SignupBirthYear: string
+    SignupButton: string
+    SignupFormHasErrors: string
+    NameRequired: string
+    NameTooLong: int -> string
+    NameInvalidCharacters: string
+    NameTaken: string
+    EmailRequired: string
+    EmailInvalid: string
+    BirthYearRequired: string
+    BirthYearInvalid: string
+    RegistrationClosed: string
+    RegistrationClosedHelp: string
+    CheckYourEmail: string
+    CheckYourEmailHelp: string
+    CheckYourEmailFailed: string
+    RegisteredEmailSent: string
+    RegisteredEmailFailed: string
+    SignupEmailSubject: string -> string
+    /// taster name -> event name -> scoring URL -> plain-text body
+    SignupEmailBody: string -> string -> string -> string
+    // Signup and taster editing on the admin dashboard
+    SignupSection: string
+    SignupSectionHelp: string
+    SignupLink: string
+    ShowLargeQrCode: string
+    ScanToJoin: string
+    EditTaster: string
+    RemoveTaster: string
+    ConfirmRemoveTaster: string -> string
+    ConfirmRemoveTasterButton: string
+    TasterUpdated: string
+    TasterRemoved: string
+    TastersLockedWhenPresented: string
+    RemoveOnlyInSetup: string
     LoginRequired: string
     LoginRequiredHelp: string
     Forbidden: string
@@ -357,6 +400,56 @@ let englishTranslations: Translations = {
             + $"The results from \"{eventName}\" are ready:\n\n"
             + $"{url}\n\n"
             + "Thank you for taking part!\n"
+    SignupPageTitle = "Sign up"
+    SignupHeading = "Sign up as a taster"
+    SignupIntro = "Fill in your details to get your personal scoring page."
+    SignupName = "Your name"
+    SignupNameHint = "Shown to the others in the results. If your name is common, add a surname initial."
+    SignupEmail = "Email address"
+    SignupEmailHint = "We send the link to your scoring page here."
+    SignupBirthYear = "Birth year"
+    SignupButton = "Sign up"
+    SignupFormHasErrors = "Please correct the fields marked below."
+    NameRequired = "Enter your name."
+    NameTooLong = fun max -> $"The name can be at most {max} characters."
+    NameInvalidCharacters = "The name contains characters that are not allowed: | / \\ # ?"
+    NameTaken = "That name is already taken. Choose another, for example with a surname initial."
+    EmailRequired = "Enter your email address."
+    EmailInvalid = "Enter a valid email address, like name@example.com."
+    BirthYearRequired = "Enter your birth year."
+    BirthYearInvalid = "Enter a birth year from 1900 to this year, like 1985."
+    RegistrationClosed = "Registration is closed."
+    RegistrationClosedHelp = "Scoring has already started. Ask the host if you want to join."
+    CheckYourEmail = "Check your email"
+    CheckYourEmailHelp =
+        "This email address is already registered for this tasting. We have sent the link to the scoring page to it again."
+    CheckYourEmailFailed =
+        "This email address is already registered for this tasting, but we could not send the link. Ask the host for your personal scoring link."
+    RegisteredEmailSent = "You are registered! The link to this page has also been sent to your email."
+    RegisteredEmailFailed =
+        "You are registered! We could not send you an email, so bookmark this page to find it again."
+    SignupEmailSubject = fun eventName -> $"You are registered: {eventName}"
+    SignupEmailBody =
+        fun name eventName url ->
+            $"Hi {name},\n\n"
+            + $"You are registered as a taster at \"{eventName}\". Here is your personal link for scoring the beers:\n\n"
+            + $"{url}\n\n"
+            + "Open it on your phone when scoring starts. You do not need to log in. The link is personal, so please do not share it.\n\n"
+            + "Cheers!\n"
+    SignupSection = "Signup"
+    SignupSectionHelp =
+        "Guests scan the QR code or open the link to register themselves. Signup closes when scoring opens."
+    SignupLink = "Signup link"
+    ShowLargeQrCode = "Show large QR code"
+    ScanToJoin = "Scan to join the tasting"
+    EditTaster = "Edit"
+    RemoveTaster = "Remove"
+    ConfirmRemoveTaster = fun name -> $"Remove {name} from the tasting? Their scoring link will stop working."
+    ConfirmRemoveTasterButton = "Yes, remove"
+    TasterUpdated = "The taster was updated."
+    TasterRemoved = "The taster was removed."
+    TastersLockedWhenPresented = "The results have been presented. Take the event back to closed to edit tasters."
+    RemoveOnlyInSetup = "Tasters can only be removed before scoring opens."
     LoginRequired = "Log in to see the admin page."
     LoginRequiredHelp = "Use the Login link at the top right, then reload this page."
     Forbidden = "You do not have access to this page."
@@ -546,6 +639,57 @@ let norwegianTranslations: Translations = {
             + $"Resultatene fra «{eventName}» er klare:\n\n"
             + $"{url}\n\n"
             + "Takk for at du var med!\n"
+    SignupPageTitle = "Påmelding"
+    SignupHeading = "Meld deg på som smaker"
+    SignupIntro = "Fyll inn opplysningene dine for å få din personlige side for poenggiving."
+    SignupName = "Navnet ditt"
+    SignupNameHint = "Vises for de andre i resultatene. Har du et vanlig navn, legg til forbokstaven i etternavnet."
+    SignupEmail = "E-postadresse"
+    SignupEmailHint = "Hit sender vi lenken til siden din for poenggiving."
+    SignupBirthYear = "Fødselsår"
+    SignupButton = "Meld meg på"
+    SignupFormHasErrors = "Rett opp feltene som er merket nedenfor."
+    NameRequired = "Skriv inn navnet ditt."
+    NameTooLong = fun max -> $"Navnet kan ha høyst {max} tegn."
+    NameInvalidCharacters = "Navnet inneholder tegn som ikke er tillatt: | / \\ # ?"
+    NameTaken = "Det navnet er allerede tatt. Velg et annet, for eksempel med forbokstaven i etternavnet."
+    EmailRequired = "Skriv inn e-postadressen din."
+    EmailInvalid = "Skriv inn en gyldig e-postadresse, som navn@eksempel.no."
+    BirthYearRequired = "Skriv inn fødselsåret ditt."
+    BirthYearInvalid = "Skriv inn et fødselsår fra 1900 til i år, som 1985."
+    RegistrationClosed = "Påmeldingen er stengt."
+    RegistrationClosedHelp = "Poenggivingen har allerede startet. Spør verten hvis du vil være med."
+    CheckYourEmail = "Sjekk e-posten din"
+    CheckYourEmailHelp =
+        "Denne e-postadressen er allerede påmeldt denne smakingen. Vi har sendt lenken til siden for poenggiving dit igjen."
+    CheckYourEmailFailed =
+        "Denne e-postadressen er allerede påmeldt denne smakingen, men vi kunne ikke sende lenken. Be verten om din personlige lenke for poenggiving."
+    RegisteredEmailSent = "Du er påmeldt! Lenken til denne siden er også sendt til e-posten din."
+    RegisteredEmailFailed =
+        "Du er påmeldt! Vi kunne ikke sende deg e-post, så legg til et bokmerke for denne siden så du finner den igjen."
+    SignupEmailSubject = fun eventName -> $"Du er påmeldt: {eventName}"
+    SignupEmailBody =
+        fun name eventName url ->
+            $"Hei {name}!\n\n"
+            + $"Du er påmeldt som smaker på «{eventName}». Her er din personlige lenke for å gi poeng til ølene:\n\n"
+            + $"{url}\n\n"
+            + "Åpne den på mobilen når poenggivingen starter. Du trenger ikke logge inn. Lenken er personlig, så ikke del den med andre.\n\n"
+            + "Skål!\n"
+    SignupSection = "Påmelding"
+    SignupSectionHelp =
+        "Gjestene skanner QR-koden eller åpner lenken for å melde seg på selv. Påmeldingen stenger når poenggivingen åpnes."
+    SignupLink = "Lenke til påmelding"
+    ShowLargeQrCode = "Vis stor QR-kode"
+    ScanToJoin = "Skann for å bli med på smakingen"
+    EditTaster = "Rediger"
+    RemoveTaster = "Fjern"
+    ConfirmRemoveTaster = fun name -> $"Fjerne {name} fra smakingen? Lenken for poenggiving slutter å virke."
+    ConfirmRemoveTasterButton = "Ja, fjern"
+    TasterUpdated = "Smakeren er oppdatert."
+    TasterRemoved = "Smakeren er fjernet."
+    TastersLockedWhenPresented =
+        "Resultatene er presentert. Sett arrangementet tilbake til avsluttet for å redigere smakere."
+    RemoveOnlyInSetup = "Smakere kan bare fjernes før poenggivingen åpnes."
     LoginRequired = "Logg inn for å se administrasjonssiden."
     LoginRequiredHelp = "Bruk Logg inn-lenken øverst til høyre, og last deretter inn siden på nytt."
     Forbidden = "Du har ikke tilgang til denne siden."

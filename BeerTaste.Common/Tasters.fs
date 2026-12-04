@@ -52,7 +52,154 @@ module TasterTokens =
             else
                 None
 
+/// Why a submitted taster field (signup form or admin edit) was rejected.
+type TasterFieldError =
+    | NameMissing
+    | NameTooLong
+    | NameInvalidCharacters
+    | EmailMissing
+    | EmailInvalid
+    | BirthYearMissing
+    | BirthYearInvalid
+
+/// Why a single-taster write was refused.
+type TasterWriteError =
+    /// Another taster in the event already has the name
+    | NameTaken
+    /// The taster to change does not exist (any more)
+    | TasterNotFound
+
 module Tasters =
+    [<Literal>]
+    let MaxNameLength = 40
+
+    [<Literal>]
+    let MinBirthYear = 1900
+
+    /// `|` separates beer id and taster name in score RowKeys; `/ \ # ?` are not allowed in Table Storage keys.
+    let private forbiddenNameChars = set [ '|'; '/'; '\\'; '#'; '?' ]
+
+    let private emailFormat =
+        Regex(
+            @"^[^@\s]+@[^@\s]+\.[^@\s.]+$",
+            RegexOptions.Compiled
+            ||| RegexOptions.CultureInvariant
+        )
+
+    let private trimmed (input: string) : string =
+        input
+        |> Option.ofObj
+        |> Option.map _.Trim()
+        |> Option.defaultValue ""
+
+    /// Required, trimmed, at most 40 characters, no `| / \ # ?` and no control characters.
+    let validateName (input: string) : Result<string, TasterFieldError> =
+        let name = trimmed input
+
+        if name = "" then
+            Error NameMissing
+        elif name.Length > MaxNameLength then
+            Error NameTooLong
+        elif
+            name
+            |> Seq.exists (fun c -> Char.IsControl c || forbiddenNameChars.Contains c)
+        then
+            Error NameInvalidCharacters
+        else
+            Ok name
+
+    /// Required, trimmed, of the shape local@domain.tld.
+    let validateEmail (input: string) : Result<string, TasterFieldError> =
+        let email = trimmed input
+
+        if email = "" then
+            Error EmailMissing
+        elif
+            email.Length > 254
+            || not (emailFormat.IsMatch email)
+        then
+            Error EmailInvalid
+        else
+            Ok email
+
+    /// Required, a whole year from 1900 to the current year.
+    let validateBirthYear (currentYear: int) (input: string) : Result<int, TasterFieldError> =
+        match trimmed input with
+        | "" -> Error BirthYearMissing
+        | text ->
+            match Int32.TryParse(text, Globalization.NumberStyles.None, Globalization.CultureInfo.InvariantCulture) with
+            | true, year when year >= MinBirthYear && year <= currentYear -> Ok year
+            | _ -> Error BirthYearInvalid
+
+    /// An empty value is allowed (None); a given value must pass the validator.
+    let private optional (validate: string -> Result<'T, TasterFieldError>) (input: string) =
+        match trimmed input with
+        | "" -> Ok None
+        | _ -> validate input |> Result.map Some
+
+    let private collect name email birthYear : Result<Taster, TasterFieldError list> =
+        let errorOf =
+            function
+            | Error e -> [ e ]
+            | Ok _ -> []
+
+        match name, email, birthYear with
+        | Ok name, Ok email, Ok birthYear ->
+            Ok {
+                Name = name
+                Email = email
+                BirthYear = birthYear
+                Token = None
+            }
+        | _ -> Error(errorOf name @ errorOf email @ errorOf birthYear)
+
+    /// Signup: name, email and birth year are all required. The result has no token yet.
+    let validateSignup
+        (currentYear: int)
+        (name: string)
+        (email: string)
+        (birthYear: string)
+        : Result<Taster, TasterFieldError list> =
+        collect
+            (validateName name)
+            (validateEmail email |> Result.map Some)
+            (validateBirthYear currentYear birthYear
+             |> Result.map Some)
+
+    /// Admin edit: the name is required, email and birth year may be empty but must be valid when given.
+    let validateDetails
+        (currentYear: int)
+        (name: string)
+        (email: string)
+        (birthYear: string)
+        : Result<Taster, TasterFieldError list> =
+        collect (validateName name) (optional validateEmail email) (optional (validateBirthYear currentYear) birthYear)
+
+    let private sameText (a: string) (b: string) =
+        String.Equals(trimmed a, trimmed b, StringComparison.OrdinalIgnoreCase)
+
+    /// True if a taster in the list has the name, compared case-insensitively after trimming.
+    let nameTaken (tasters: Taster list) (name: string) : bool =
+        tasters
+        |> List.exists (fun t -> sameText t.Name name)
+
+    /// The taster with the email address, compared case-insensitively after trimming.
+    let findByEmail (tasters: Taster list) (email: string) : Taster option =
+        if trimmed email = "" then
+            None
+        else
+            tasters
+            |> List.tryFind (fun t -> t.Email |> Option.exists (sameText email))
+
+    /// The taster as a new signup: same details with a fresh token.
+    let withNewToken (newToken: unit -> string) (taster: Taster) : Taster = {
+        taster with
+            Token = Some(newToken ())
+    }
+
+    /// The edited details, keeping the stored taster's token (tokens never change on an admin edit).
+    let withDetails (existing: Taster) (updated: Taster) : Taster = { updated with Token = existing.Token }
+
     let tasterToEntity (beerTasteGuid: string) (taster: Taster) : TableEntity =
         let entity = TableEntity(beerTasteGuid, taster.Name)
         entity.Add("Email", taster.Email |> Option.toObj)
@@ -72,6 +219,89 @@ module Tasters =
         |> Seq.map entityToTaster
         |> Seq.toList
         |> List.sortBy _.Name
+
+    let tryFetchTaster (storage: BeerTasteTableStorage) (beerTasteGuid: string) (name: string) : Taster option =
+        let response = storage.TastersTableClient.GetEntityIfExists<TableEntity>(beerTasteGuid, name)
+
+        if response.HasValue then
+            Some(entityToTaster response.Value)
+        else
+            None
+
+    /// Upserts the token row of a taster, pointing the token at the taster's current name.
+    let writeTokenRow (storage: BeerTasteTableStorage) (beerTasteGuid: string) (taster: Taster) : Task =
+        task {
+            match taster.Token with
+            | Some token ->
+                let! _ =
+                    storage.TasterTokensTableClient.UpsertEntityAsync(
+                        TasterTokens.tokenToEntity token beerTasteGuid taster.Name,
+                        TableUpdateMode.Replace
+                    )
+
+                ()
+            | None -> ()
+        }
+
+    /// Adds one taster (a signup) with a new token. The insert fails with NameTaken if the exact name already
+    /// exists, also when it was taken concurrently. The caller checks case-insensitive uniqueness first.
+    let addTaster
+        (storage: BeerTasteTableStorage)
+        (beerTasteGuid: string)
+        (taster: Taster)
+        : Task<Result<Taster, TasterWriteError>> =
+        task {
+            let added = withNewToken TasterTokens.newToken taster
+
+            let! inserted =
+                task {
+                    try
+                        let! _ = storage.TastersTableClient.AddEntityAsync(tasterToEntity beerTasteGuid added)
+                        return true
+                    with :? RequestFailedException as ex when ex.Status = 409 ->
+                        return false
+                }
+
+            if not inserted then
+                return Error NameTaken
+            else
+                do! writeTokenRow storage beerTasteGuid added
+                return Ok added
+        }
+
+    /// Removes one taster and their token row, so their scoring link stops working. Only used in Setup,
+    /// when the taster has no score rows yet.
+    let removeTaster (storage: BeerTasteTableStorage) (beerTasteGuid: string) (taster: Taster) : Task =
+        task {
+            let! _ = storage.TastersTableClient.DeleteEntityAsync(beerTasteGuid, taster.Name, ETag.All)
+
+            match taster.Token with
+            | Some token ->
+                let! _ = storage.TasterTokensTableClient.DeleteEntityAsync(token, "", ETag.All)
+                ()
+            | None -> ()
+        }
+
+    /// Replaces the details of a taster whose name is unchanged, keeping the stored token.
+    let updateDetails
+        (storage: BeerTasteTableStorage)
+        (beerTasteGuid: string)
+        (updated: Taster)
+        : Task<Result<Taster, TasterWriteError>> =
+        task {
+            match tryFetchTaster storage beerTasteGuid updated.Name with
+            | None -> return Error TasterNotFound
+            | Some existing ->
+                let taster = withDetails existing updated
+
+                let! _ =
+                    storage.TastersTableClient.UpsertEntityAsync(
+                        tasterToEntity beerTasteGuid taster,
+                        TableUpdateMode.Replace
+                    )
+
+                return Ok taster
+        }
 
     /// Gives every incoming taster a token: an existing taster with the same name keeps their token,
     /// anyone else (new name, or existing taster without a token) gets a new one from newToken.
