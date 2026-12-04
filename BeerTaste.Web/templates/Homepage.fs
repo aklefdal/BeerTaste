@@ -14,7 +14,7 @@ let view (language: Language) (page: PageContext) =
             link (rel = "preconnect", href = "https://fonts.googleapis.com")
             link (rel = "preconnect", href = "https://fonts.gstatic.com", crossorigin = "true")
             link (rel = "stylesheet", href = "https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap")
-            link (rel = "stylesheet", href = "/main.css")
+            link (rel = "stylesheet", href = mainCssHref)
 
             title () { raw t.BeerTastingResults }
 

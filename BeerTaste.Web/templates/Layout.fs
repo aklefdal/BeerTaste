@@ -4,6 +4,19 @@ open Oxpecker.ViewEngine
 open BeerTaste.Common
 open BeerTaste.Web.Localization
 
+/// The stylesheet URL with a version query that changes with every build, so browsers fetch a new main.css after
+/// a deploy instead of using a cached copy (the file is served without Cache-Control).
+let mainCssHref =
+    let assembly = System.Reflection.Assembly.GetExecutingAssembly()
+
+    let version =
+        if System.String.IsNullOrEmpty assembly.Location then
+            assembly.ManifestModule.ModuleVersionId.ToString("N")
+        else
+            System.IO.File.GetLastWriteTimeUtc(assembly.Location).Ticks.ToString()
+
+    $"/main.css?v={version}"
+
 // Generate the Firebase SDK scripts and configuration
 let firebaseScripts (firebaseConfig: FirebaseConfig option) (t: Translations) =
     match firebaseConfig with
@@ -120,7 +133,7 @@ let layout
             link (rel = "preconnect", href = "https://fonts.googleapis.com")
             link (rel = "preconnect", href = "https://fonts.gstatic.com", crossorigin = "true")
             link (rel = "stylesheet", href = "https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap")
-            link (rel = "stylesheet", href = "/main.css")
+            link (rel = "stylesheet", href = mainCssHref)
 
             title () { pageTitle }
         }
