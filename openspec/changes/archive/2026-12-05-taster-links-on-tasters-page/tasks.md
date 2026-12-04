@@ -30,4 +30,4 @@
 
 - [x] 5.1 Update `CLAUDE.md` and `.github/copilot-instructions.md` (routes: `taster-qr`; send-links redirects to the Tasters page; dashboard no longer has taster links; Tasters page has copy/QR/email icons for admins)
 - [x] 5.2 Run `.\Format.ps1`, `dotnet build` and `dotnet test`
-- [ ] 5.3 Check manually as admin: copy icon copies and confirms; QR icon opens the large page and a phone opens the scoring page; email one taster and send to all (confirm step) land back on the Tasters page with the notice; no link icons for visitors or in edit rows; no email icons in `Closed`/`Presented`; copy icon hidden without JavaScript; dashboard has no taster links section
+- [x] 5.3 Check manually as admin: copy icon copies and confirms; QR icon opens the large page and a phone opens the scoring page; email one taster and send to all (confirm step) land back on the Tasters page with the notice; no link icons for visitors or in edit rows; no email icons in `Closed`/`Presented`; copy icon hidden without JavaScript; dashboard has no taster links section
