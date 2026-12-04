@@ -2,15 +2,15 @@
 
 ## 1. Common: event admin
 
-- [ ] 1.1 Add `AdminEmail: string option` to the `BeerTaste` record.
+- [x] 1.1 Add `AdminEmail: string option` to the `BeerTaste` record.
   - `beertasteToEntity` writes it only when it is `Some`.
   - `entityToBeerTaste` reads a missing or empty value as `None`.
   - `addBeerTaste` sets `None`.
 
   Fix the call sites that build the record and verify in `ScoringStateTests` (or a new `BeerTasteTests`) that the entity round-trips with and without an admin email.
-- [ ] 1.2 Add merge updates to `BeerTaste.fs`: `BeerTasteStorage.setAdminEmail` (`None` written as `""`) and `BeerTasteStorage.updateDetails`, which sets `Description` and `Date`. Verify by building.
-- [ ] 1.3 Add pure `BeerTasteStorage.validateDetails description dateText` (description ≤ 200 characters, date `yyyy-MM-dd`) with an error DU. Verify with unit tests: an empty description is allowed, 200 and 201 characters, `2026-13-40`, an empty date.
-- [ ] 1.4 Create `BeerTaste.Common/EventAdmins.fs` with the `AdminRole` DU (`GlobalAdmin | EventAdmin`), `EventAdmins.roleFor globalAdmins eventAdminEmail user` and `canAssignAdmin`, and add it to the `.fsproj` after `Users.fs` and `BeerTaste.fs`. Verify with new `EventAdminsTests`:
+- [x] 1.2 Add merge updates to `BeerTaste.fs`: `BeerTasteStorage.setAdminEmail` (`None` written as `""`) and `BeerTasteStorage.updateDetails`, which sets `Description` and `Date`. Verify by building.
+- [x] 1.3 Add pure `BeerTasteStorage.validateDetails description dateText` (description ≤ 200 characters, date `yyyy-MM-dd`) with an error DU. Verify with unit tests: an empty description is allowed, 200 and 201 characters, `2026-13-40`, an empty date.
+- [x] 1.4 Create `BeerTaste.Common/EventAdmins.fs` with the `AdminRole` DU (`GlobalAdmin | EventAdmin`), `EventAdmins.roleFor globalAdmins eventAdminEmail user` and `canAssignAdmin`, and add it to the `.fsproj` after `Users.fs` and `BeerTaste.fs`. Verify with new `EventAdminsTests`:
   - a global admin wins over an event admin;
   - the event email matches across case and whitespace;
   - an unverified user (`Email = None`) gets no role;
@@ -20,20 +20,20 @@
 
 ## 2. Common: beers
 
-- [ ] 2.1 Add `BeerEdits.canEdit` (Setup/Scoring/Closed) and `BeerEdits.canAddOrRemove` (Setup) to `ScoringState.fs` and verify every state in `ScoringStateTests`.
-- [ ] 2.2 Add `Beers.parseDecimal` (comma or period, invariant culture), the `BeerInput` record, the `BeerFieldError` DU, `Beers.validateBeer id input` (collects every error, with the limits from design Decision 5) and `Beers.nextBeerId`. Verify with a new `BeersTests`:
+- [x] 2.1 Add `BeerEdits.canEdit` (Setup/Scoring/Closed) and `BeerEdits.canAddOrRemove` (Setup) to `ScoringState.fs` and verify every state in `ScoringStateTests`.
+- [x] 2.2 Add `Beers.parseDecimal` (comma or period, invariant culture), the `BeerInput` record, the `BeerFieldError` DU, `Beers.validateBeer id input` (collects every error, with the limits from design Decision 5) and `Beers.nextBeerId`. Verify with a new `BeersTests`:
   - `"6,5"` and `"6.5"`;
   - an empty or 101-character name;
   - ABV -1, 0, 100 and 101;
   - volume 0 and 0.33;
   - a negative price;
   - `nextBeerId` of `[]` and of `[1; 2; 8]`.
-- [ ] 2.3 Add `Beers.addBeer` (`AddEntity`, which surfaces a 409), `Beers.updateBeer` (`UpdateEntity` Replace with `ETag.All`, which surfaces a 404) and `Beers.removeBeer` (`DeleteEntity`). Verify by building and with a unit test that the entity for a beer with empty optional strings round-trips through `entityToBeer`.
-- [ ] 2.4 Run `dotnet test BeerTaste.Tests/BeerTaste.Tests.fsproj` and verify that all tests pass.
+- [x] 2.3 Add `Beers.addBeer` (`AddEntity`, which surfaces a 409), `Beers.updateBeer` (`UpdateEntity` Replace with `ETag.All`, which surfaces a 404) and `Beers.removeBeer` (`DeleteEntity`). Verify by building and with a unit test that the entity for a beer with empty optional strings round-trips through `entityToBeer`.
+- [x] 2.4 Run `dotnet test BeerTaste.Tests/BeerTaste.Tests.fsproj` and verify that all tests pass.
 
 ## 3. Web: per-event authorization
 
-- [ ] 3.1 Change `Layout.PageContext` to carry `AdminRole: AdminRole option` and add an `isAdmin page` helper. Change `Program.pageContext` to `pageContext ctx (beerTaste: BeerTaste option)` using `EventAdmins.roleFor`. Update every handler: event pages pass `dc.FetchBeerTaste guid`, the homepage passes `None`. Verify by building.
+- [x] 3.1 Change `Layout.PageContext` to carry `AdminRole: AdminRole option` and add an `isAdmin page` helper. Change `Program.pageContext` to `pageContext ctx (beerTaste: BeerTaste option)` using `EventAdmins.roleFor`. Update every handler: event pages pass `dc.FetchBeerTaste guid`, the homepage passes `None`. Verify by building.
 - [ ] 3.2 Change `requireAdmin` to fetch the event from storage after the login check (unknown → 404) and to pass `User`, `AdminRole` and `BeerTaste` to the handler (no role → 403). Simplify `adminPost` and all admin handlers so they use the event they are given. Verify manually:
   - a global admin can open any dashboard;
   - an assigned event admin can open only their own event's dashboard and gets 403 on another event;
@@ -43,7 +43,7 @@
 
 ## 4. Web: editable Home page
 
-- [ ] 4.1 Add English and Norwegian strings to `Localization.fs`:
+- [x] 4.1 Add English and Norwegian strings to `Localization.fs`:
   - edit labels and Save;
   - the event admin label and the read-only text;
   - notices `eventupdated`, `invaliddate`, `descriptiontoolong`, `invalidemail` and `adminlocked`.
@@ -65,14 +65,14 @@
 
 ## 5. Web: beer editing
 
-- [ ] 5.1 Add English and Norwegian strings:
+- [x] 5.1 Add English and Norwegian strings:
   - the beer form labels;
   - Edit, Add beer, Remove and the confirmation text naming the beer;
   - the field error messages;
   - notices `beerupdated`, `beeradded`, `beerremoved`, `beerslocked`, `beeraddremovelocked` and `unknownbeer`.
 
   Verify that it builds.
-- [ ] 5.2 Extend `BeersView.view` with an `adminForms` option. It renders a `<details>` edit form per beer when `BeerEdits.canEdit`, and an add form plus a remove button per beer when `BeerEdits.canAddOrRemove`. A `confirmRemove: int option` renders the confirmation box. Visitors get today's markup. Verify by building.
+- [x] 5.2 Extend `BeersView.view` with an `adminForms` option. It renders a `<details>` edit form per beer when `BeerEdits.canEdit`, and an add form plus a remove button per beer when `BeerEdits.canAddOrRemove`. A `confirmRemove: int option` renders the confirmation box. Visitors get today's markup. Verify by building.
 - [ ] 5.3 Add `POST /{guid}/admin/beer` (state check, `validateBeer` with the posted id, `updateBeer`, 404 → `unknownbeer`), `POST /{guid}/admin/add-beer` (Setup only, `nextBeerId`, `addBeer`, one retry on 409) and `POST /{guid}/admin/remove-beer` (Setup only; without `confirm=yes` re-render the Beers page with the confirmation; with it `removeBeer`). Each calls `dc.Invalidate` and redirects with 303 to `/{guid}/beers?notice=…`. Register the routes. Verify manually:
   - edit a price with a decimal comma in `Scoring`, and the results and dashboard show the new values;
   - add a beer in `Setup` and it gets the next id;
@@ -83,7 +83,7 @@
 
 ## 6. Docs and finish
 
-- [ ] 6.1 Update `CLAUDE.md` and `.github/copilot-instructions.md`:
+- [x] 6.1 Update `CLAUDE.md` and `.github/copilot-instructions.md`:
   - global admins and event admins (`AdminEmail` on the event row, `EventAdmins.roleFor`, per-event `PageContext.AdminRole`);
   - the new routes;
   - the beer and event-details functions;
@@ -91,4 +91,4 @@
   - the warning that a Console Beers push in `Setup` replaces web-edited beers.
 
   Verify that the two files agree.
-- [ ] 6.2 Run `.\Format.ps1`, then `.\Check-Format.ps1`, `dotnet build` and `dotnet test`, and verify that they all pass.
+- [x] 6.2 Run `.\Format.ps1`, then `.\Check-Format.ps1`, `dotnet build` and `dotnet test`, and verify that they all pass.

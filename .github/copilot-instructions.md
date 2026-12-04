@@ -414,6 +414,16 @@ dotnet fsi BeerTaste.Report.fsx
 - Common: pure validation `Tasters.validateSignup`/`validateDetails`/`nameTaken`/`findByEmail`; storage `Tasters.addTaster`, `Tasters.removeTaster`, `TasterUpdates.updateTaster` (a rename keeps the token and moves the scores via `Scores.renamePlan`/`moveScores`); state rules `TasterEdits.canEdit`/`canAddOrRemove`.
 - **Warning:** the Console Tasters push replaces all tasters, including those who signed up on the web.
 
+## Event Admins, Event Details and Beer Editing (Web)
+
+- Admin is per event. A **global admin** has a verified email in `BeerTaste:AdminEmails` (admin for every event); the **event admin** has a verified email equal to the event's `AdminEmail` property on the `beertaste` row (trimmed, case-insensitive; that event only). Decided by the pure `EventAdmins.roleFor globalAdmins eventAdminEmail user : AdminRole option` (`GlobalAdmin | EventAdmin`); only `GlobalAdmin` may assign the event admin (`EventAdmins.canAssignAdmin`). Users without a verified email are never admin.
+- Web: `Layout.PageContext.AdminRole: AdminRole option` (use `Layout.isAdmin page`), built by `pageContext ctx (beerTaste: BeerTaste option)` / `eventPageContext dc guid ctx`; the homepage passes `None`. `requireAdmin storage guid (fun user role beerTaste -> …)` reads the event from storage (revocation takes effect on the next request): not a GUID → 404, not logged in → 401, unknown event → 404, no role → 403. `requireResultsVisible` uses the same per-event role.
+- Event Home page (`/{guid}`, `BeerTasteView.fs`): admins of the event get a form for description and date (every state); global admins also edit the event admin email, the event admin sees it read-only. `POST /{guid}/admin/event` → `BeerTasteStorage.validateDetails` (description ≤ 200 chars, date `yyyy-MM-dd`), `Tasters.validateEmail`, `BeerTasteStorage.updateDetails` and `setAdminEmail` (merge updates; a cleared assignment is stored as `""`). A changed `adminEmail` from an event admin is refused (`adminlocked`). The short name is never editable.
+- Beers page (`/{guid}/beers`, `BeersView.fs`): admins of the event edit beer details in `Setup`/`Scoring`/`Closed` (`BeerEdits.canEdit`, `POST /{guid}/admin/beer`), and add or remove beers only in `Setup` (`BeerEdits.canAddOrRemove`, `POST /{guid}/admin/add-beer`, `POST /{guid}/admin/remove-beer` with a confirm step). Beer ids never change; a new beer gets `Beers.nextBeerId` (highest + 1).
+- Common: `Beers.validateBeer id input` (`BeerInput` → `Result<Beer, BeerFieldError list>`, every error collected), `Beers.parseDecimal` (comma or period), `Beers.addBeer` (409 → `BeerIdTaken`, the handler retries once), `Beers.updateBeer` (404 → `BeerNotFound`), `Beers.removeBeer`.
+- Edit forms are rendered only for admins of the event (`Layout.AdminForms`, responses `Cache-Control: no-store`); writes call `dc.Invalidate guid` and redirect (303) with `?notice=` codes (several may be comma-separated) mapped by `noticeText` in `Program.fs`. The admin dashboard links to both pages.
+- **Warning:** the Console Beers push in `Setup` replaces all beers, including beers added or edited on the web.
+
 ## Code Formatting
 
 All F# code uses:

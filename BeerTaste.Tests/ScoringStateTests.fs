@@ -85,6 +85,7 @@ module EntityTests =
         Date = DateOnly(2026, 11, 4)
         ScoringState = state
         ResultsSent = None
+        AdminEmail = None
     }
 
     [<Fact>]
@@ -191,3 +192,17 @@ module TasterEditsTests =
     let ``canEdit and canAddOrRemove follow state`` (state: ScoringState) (canEdit: bool) (canAddOrRemove: bool) =
         Assert.Equal(canEdit, TasterEdits.canEdit state)
         Assert.Equal(canAddOrRemove, TasterEdits.canAddOrRemove state)
+
+module BeerEditsTests =
+    let cases: obj array seq = [
+        [| Setup; true; true |]
+        [| Scoring; true; false |]
+        [| Closed; true; false |]
+        [| Presented; false; false |]
+    ]
+
+    [<Theory>]
+    [<MemberData(nameof cases)>]
+    let ``canEdit and canAddOrRemove follow state`` (state: ScoringState) (canEdit: bool) (canAddOrRemove: bool) =
+        Assert.Equal(canEdit, BeerEdits.canEdit state)
+        Assert.Equal(canAddOrRemove, BeerEdits.canAddOrRemove state)

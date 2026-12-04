@@ -508,6 +508,12 @@ let view (language: Language) (page: PageContext) (antiforgery: unit -> HtmlElem
         | Some notice -> p(class' = "admin-notice").attr("role", "alert") { notice }
         | None -> Fragment()
 
+        p (class' = "admin-actions") {
+            a (href = $"/{beerTaste.BeerTasteGuid}#edit-event") { t.EditEventLink }
+            raw " · "
+            a (href = $"/{beerTaste.BeerTasteGuid}/beers") { t.EditBeersLink }
+        }
+
         lifecycle t antiforgery model
         resultsEmail t antiforgery model
         matrix t antiforgery model

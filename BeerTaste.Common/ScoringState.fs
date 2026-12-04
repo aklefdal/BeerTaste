@@ -73,6 +73,18 @@ module TasterEdits =
     /// Tasters are only added (signup) or removed (admin) before scoring opens.
     let canAddOrRemove (state: ScoringState) : bool = state = Setup
 
+module BeerEdits =
+    /// The admin may edit a beer's details (everything except its id) until the results are presented.
+    let canEdit (state: ScoringState) : bool =
+        match state with
+        | Setup
+        | Scoring
+        | Closed -> true
+        | Presented -> false
+
+    /// Beers are only added or removed before scoring opens.
+    let canAddOrRemove (state: ScoringState) : bool = state = Setup
+
 module ResultsVisibility =
     /// Results and the score table are shown to admins in every state, and to everyone once presented.
     let canSee (isAdmin: bool) (state: ScoringState) : bool = isAdmin || state = Presented

@@ -8,6 +8,9 @@
   <ItemGroup>
     <Compile Include="TestHelpers.fs" />
     <Compile Include="BeerTests.fs" />
+    <Compile Include="BeersTests.fs" />
+    <Compile Include="BeerTasteTests.fs" />
+    <Compile Include="EventAdminsTests.fs" />
     <Compile Include="ScoresTests.fs" />
     <Compile Include="ResultsTests.fs" />
     <Compile Include="CorrelationTests.fs" />

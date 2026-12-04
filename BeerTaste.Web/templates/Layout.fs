@@ -1,6 +1,7 @@
 module BeerTaste.Web.Templates.Layout
 
 open Oxpecker.ViewEngine
+open BeerTaste.Common
 open BeerTaste.Web.Localization
 
 // Generate the Firebase SDK scripts and configuration
@@ -28,9 +29,40 @@ let firebaseScripts (firebaseConfig: FirebaseConfig option) (t: Translations) =
 type PageContext = {
     /// Firebase settings for the login widget (None = no login)
     Firebase: FirebaseConfig option
-    /// True when the current user is an admin: shows the link to the event's admin dashboard
-    IsAdmin: bool
+    /// The current user's admin role for the event shown (on the homepage: global admins only).
+    /// Some shows the link to the event's admin dashboard.
+    AdminRole: AdminRole option
 }
+
+/// True when the current user is admin for the event shown.
+let isAdmin (page: PageContext) : bool = page.AdminRole.IsSome
+
+/// What an event page needs to render its admin edit forms. Only given to admins of the event,
+/// so visitors get the read-only page.
+type AdminForms = {
+    /// Renders the hidden anti-forgery input for a form
+    Antiforgery: unit -> HtmlElement
+    /// The viewer's admin role for the event
+    Role: AdminRole
+    /// An already translated message to show above the forms
+    Notice: string option
+}
+
+let adminNotice (forms: AdminForms option) : HtmlElement =
+    match forms |> Option.bind _.Notice with
+    | Some notice -> p(class' = "admin-notice").attr("role", "alert") { notice }
+    | None -> Fragment()
+
+/// Styles of the admin edit forms on the event pages.
+let adminFormStyles =
+    """
+.admin-notice { border: 3px solid #b00020; padding: 10px; font-weight: bold; }
+.admin-edit form { display: grid; gap: 4px; max-width: 24em; margin: 8px 0; }
+.admin-edit button { justify-self: start; margin-top: 6px; }
+.admin-confirm { border: 3px solid #b00020; padding: 10px; margin: 10px 0; }
+.admin-confirm button, .admin-edit button { font-size: 1.1em; padding: 8px 16px; cursor: pointer; }
+form.inline { display: inline-block; }
+"""
 
 // Login widget placeholder (filled by JavaScript when Firebase is configured)
 let loginWidget (firebaseConfig: FirebaseConfig option) (t: Translations) : HtmlElement =
@@ -51,7 +83,7 @@ let topNavigation (beerTasteGuid: string) (t: Translations) (currentLanguage: La
         a (class' = "nav-button", href = $"/{beerTasteGuid}/scores") { raw t.Scores }
         a (class' = "nav-button", href = $"/{beerTasteGuid}/results") { raw t.Results }
 
-        if page.IsAdmin then
+        if isAdmin page then
             a (class' = "nav-button", href = $"/{beerTasteGuid}/admin") { raw t.Admin }
 
         div (style = "float: right; display: flex; align-items: center; gap: 15px;") {

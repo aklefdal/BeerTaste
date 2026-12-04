@@ -211,6 +211,40 @@ type Translations = {
     TasterRemoved: string
     TastersLockedWhenPresented: string
     RemoveOnlyInSetup: string
+    // Event details on the Home page (admins of the event)
+    EditEvent: string
+    EventAdminLabel: string
+    EventAdminHelp: string
+    EventAdminNone: string
+    EventAdminReadOnly: string
+    EventUpdated: string
+    EventDateInvalid: string
+    EventDescriptionTooLong: int -> string
+    AdminEmailLocked: string
+    EditEventLink: string
+    // Beer editing on the Beers page (admins of the event)
+    EditBeersLink: string
+    EditBeer: string
+    AddBeer: string
+    RemoveBeer: string
+    /// beer id -> beer name -> question
+    ConfirmRemoveBeer: int -> string -> string
+    ConfirmRemoveBeerButton: string
+    AbvLabel: string
+    VolumeLabel: string
+    BeerNameRequired: string
+    /// field label -> max length -> message
+    BeerFieldTooLong: string -> int -> string
+    BeerAbvInvalid: string
+    BeerVolumeInvalid: string
+    BeerPriceInvalid: string
+    BeerUpdated: string
+    BeerAdded: string
+    BeerRemoved: string
+    BeersLockedWhenPresented: string
+    BeerAddRemoveOnlyInSetup: string
+    UnknownBeer: string
+    BeerAddFailed: string
     LoginRequired: string
     LoginRequiredHelp: string
     Forbidden: string
@@ -450,6 +484,37 @@ let englishTranslations: Translations = {
     TasterRemoved = "The taster was removed."
     TastersLockedWhenPresented = "The results have been presented. Take the event back to closed to edit tasters."
     RemoveOnlyInSetup = "Tasters can only be removed before scoring opens."
+    EditEvent = "Edit event"
+    EventAdminLabel = "Event admin"
+    EventAdminHelp =
+        "Email address of the person who runs this event. They must log in with this address. Leave empty for no event admin."
+    EventAdminNone = "No event admin assigned"
+    EventAdminReadOnly = "Only the site administrators can change the event admin."
+    EventUpdated = "The event was updated."
+    EventDateInvalid = "Enter a valid date."
+    EventDescriptionTooLong = fun max -> $"The description can be at most {max} characters."
+    AdminEmailLocked = "Only the site administrators can change the event admin. Nothing was saved."
+    EditEventLink = "Edit event details"
+    EditBeersLink = "Edit beers"
+    EditBeer = "Edit beer"
+    AddBeer = "Add beer"
+    RemoveBeer = "Remove beer"
+    ConfirmRemoveBeer = fun id name -> $"Remove beer {id} ({name}) from the tasting?"
+    ConfirmRemoveBeerButton = "Yes, remove"
+    AbvLabel = "ABV (%)"
+    VolumeLabel = "Volume (liters)"
+    BeerNameRequired = "Enter the name of the beer."
+    BeerFieldTooLong = fun field max -> $"{field} can be at most {max} characters."
+    BeerAbvInvalid = "Enter an ABV from 0 to 100, like 6.5."
+    BeerVolumeInvalid = "Enter a volume in liters above 0 and at most 100, like 0.33."
+    BeerPriceInvalid = "Enter a price of 0 or more, like 39.90."
+    BeerUpdated = "The beer was updated."
+    BeerAdded = "The beer was added."
+    BeerRemoved = "The beer was removed."
+    BeersLockedWhenPresented = "The results have been presented. Take the event back to closed to edit beers."
+    BeerAddRemoveOnlyInSetup = "Beers can only be added or removed before scoring opens."
+    UnknownBeer = "The beer was not found. Reload the page and try again."
+    BeerAddFailed = "The beer could not be added. Try again."
     LoginRequired = "Log in to see the admin page."
     LoginRequiredHelp = "Use the Login link at the top right, then reload this page."
     Forbidden = "You do not have access to this page."
@@ -690,6 +755,37 @@ let norwegianTranslations: Translations = {
     TastersLockedWhenPresented =
         "Resultatene er presentert. Sett arrangementet tilbake til avsluttet for å redigere smakere."
     RemoveOnlyInSetup = "Smakere kan bare fjernes før poenggivingen åpnes."
+    EditEvent = "Rediger arrangementet"
+    EventAdminLabel = "Arrangementsadmin"
+    EventAdminHelp =
+        "E-postadressen til den som leder dette arrangementet. Hen må logge inn med denne adressen. La feltet stå tomt for ingen arrangementsadmin."
+    EventAdminNone = "Ingen arrangementsadmin er satt"
+    EventAdminReadOnly = "Bare nettstedets administratorer kan endre arrangementsadmin."
+    EventUpdated = "Arrangementet er oppdatert."
+    EventDateInvalid = "Skriv inn en gyldig dato."
+    EventDescriptionTooLong = fun max -> $"Beskrivelsen kan ha høyst {max} tegn."
+    AdminEmailLocked = "Bare nettstedets administratorer kan endre arrangementsadmin. Ingenting ble lagret."
+    EditEventLink = "Rediger arrangementet"
+    EditBeersLink = "Rediger øl"
+    EditBeer = "Rediger øl"
+    AddBeer = "Legg til øl"
+    RemoveBeer = "Fjern øl"
+    ConfirmRemoveBeer = fun id name -> $"Fjerne øl {id} ({name}) fra smakingen?"
+    ConfirmRemoveBeerButton = "Ja, fjern"
+    AbvLabel = "Alkohol (%)"
+    VolumeLabel = "Volum (liter)"
+    BeerNameRequired = "Skriv inn navnet på ølet."
+    BeerFieldTooLong = fun field max -> $"{field} kan ha høyst {max} tegn."
+    BeerAbvInvalid = "Skriv inn en alkoholprosent fra 0 til 100, som 6,5."
+    BeerVolumeInvalid = "Skriv inn et volum i liter over 0 og høyst 100, som 0,33."
+    BeerPriceInvalid = "Skriv inn en pris på 0 eller mer, som 39,90."
+    BeerUpdated = "Ølet er oppdatert."
+    BeerAdded = "Ølet er lagt til."
+    BeerRemoved = "Ølet er fjernet."
+    BeersLockedWhenPresented = "Resultatene er presentert. Sett arrangementet tilbake til avsluttet for å redigere øl."
+    BeerAddRemoveOnlyInSetup = "Øl kan bare legges til eller fjernes før poenggivingen åpnes."
+    UnknownBeer = "Ølet ble ikke funnet. Last inn siden og prøv igjen."
+    BeerAddFailed = "Ølet kunne ikke legges til. Prøv igjen."
     LoginRequired = "Logg inn for å se administrasjonssiden."
     LoginRequiredHelp = "Bruk Logg inn-lenken øverst til høyre, og last deretter inn siden på nytt."
     Forbidden = "Du har ikke tilgang til denne siden."

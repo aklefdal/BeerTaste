@@ -132,45 +132,59 @@ type PageSettings = {
     AdminEmails: string list
 }
 
-/// The page context for the current request: Firebase settings and whether the current user is an admin.
-/// This is the one place that decides admin status for page rendering and the admin gate.
-let pageContext (ctx: HttpContext) : Layout.PageContext =
+/// The current user's admin role for an event (None = not admin). Without an event (the homepage) only global
+/// admins have a role. This is the one place that decides admin status for page rendering and the admin gate.
+let adminRole (ctx: HttpContext) (beerTaste: BeerTaste option) : AdminRole option =
+    let settings = ctx.RequestServices.GetRequiredService<PageSettings>()
+
+    getCurrentUser ctx
+    |> Option.bind (EventAdmins.roleFor settings.AdminEmails (beerTaste |> Option.bind _.AdminEmail))
+
+/// The page context for the current request: Firebase settings and the current user's admin role for the event.
+let pageContext (ctx: HttpContext) (beerTaste: BeerTaste option) : Layout.PageContext =
     let settings = ctx.RequestServices.GetRequiredService<PageSettings>()
 
     {
         Firebase = settings.Firebase
-        IsAdmin =
-            getCurrentUser ctx
-            |> Option.exists (Users.isAdmin settings.AdminEmails)
+        AdminRole = adminRole ctx beerTaste
     }
 
-/// Results pages and the score table are shown to admins in every state and to everyone else only when the
-/// event is Presented; otherwise a "not available yet" page with status 403. `no-store` on both outcomes, so a
-/// browser never shows stale results or a stale "not available" page. Unknown events fall through to the handler.
+/// The page context for an event page, using the cached event.
+let eventPageContext (dc: DataCache) (beerTasteGuid: string) (ctx: HttpContext) : Layout.PageContext =
+    pageContext ctx (dc.FetchBeerTaste beerTasteGuid)
+
+/// Results pages and the score table are shown to admins of the event in every state and to everyone else only
+/// when the event is Presented; otherwise a "not available yet" page with status 403. `no-store` on both outcomes,
+/// so a browser never shows stale results or a stale "not available" page. Unknown events fall through to the
+/// handler.
 let requireResultsVisible (dc: DataCache) (beerTasteGuid: string) (handler: EndpointHandler) : EndpointHandler =
     fun ctx ->
         ctx.Response.Headers.CacheControl <- "no-store"
-        let page = pageContext ctx
 
         match dc.FetchBeerTaste beerTasteGuid with
-        | Some beerTaste when not (ResultsVisibility.canSee page.IsAdmin beerTaste.ScoringState) ->
-            ctx.SetStatusCode StatusCodes.Status403Forbidden
-            ctx.WriteHtmlView(ResultsIndex.notAvailableView beerTasteGuid (getLanguage ctx) page)
-        | _ -> handler ctx
+        | Some beerTaste ->
+            let page = pageContext ctx (Some beerTaste)
+
+            if ResultsVisibility.canSee (Layout.isAdmin page) beerTaste.ScoringState then
+                handler ctx
+            else
+                ctx.SetStatusCode StatusCodes.Status403Forbidden
+                ctx.WriteHtmlView(ResultsIndex.notAvailableView beerTasteGuid (getLanguage ctx) page)
+        | None -> handler ctx
 
 let homepage: EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
 
-        Homepage.view language (pageContext ctx)
+        Homepage.view language (pageContext ctx None)
         |> htmlView
         <| ctx
 
-let resultsIndex (beerTasteGuid: string) : EndpointHandler =
+let resultsIndex (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
 
-        ResultsIndex.view beerTasteGuid language (pageContext ctx)
+        ResultsIndex.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx)
         |> htmlView
         <| ctx
 
@@ -181,7 +195,7 @@ let bestBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.beerAverages beers scores
 
-        BestBeers.view beerTasteGuid language (pageContext ctx) results
+        BestBeers.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -192,7 +206,7 @@ let controversial (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.beerStandardDeviations beers scores
 
-        Controversial.view beerTasteGuid language (pageContext ctx) results
+        Controversial.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -204,7 +218,7 @@ let deviant (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAverages beers tasters scores
 
-        Deviant.view beerTasteGuid language (pageContext ctx) results
+        Deviant.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -215,7 +229,7 @@ let similar (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationBetweenTasters tasters scores
 
-        Similar.view beerTasteGuid language (pageContext ctx) results
+        Similar.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -227,7 +241,7 @@ let strongBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAbv beers tasters scores
 
-        StrongBeers.view beerTasteGuid language (pageContext ctx) results
+        StrongBeers.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -239,7 +253,7 @@ let cheapAlcohol (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAlcoholPerPrice beers tasters scores
 
-        CheapAlcohol.view beerTasteGuid language (pageContext ctx) results
+        CheapAlcohol.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -251,16 +265,7 @@ let oldManBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let scores = dc.FetchScores beerTasteGuid
         let results = Results.correlationToAge beers tasters scores
 
-        OldManBeers.view beerTasteGuid language (pageContext ctx) results
-        |> htmlView
-        <| ctx
-
-let beersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
-    fun ctx ->
-        let language = getLanguage ctx
-        let beers = dc.FetchBeers beerTasteGuid
-
-        BeersView.view beerTasteGuid language (pageContext ctx) beers
+        OldManBeers.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) results
         |> htmlView
         <| ctx
 
@@ -269,7 +274,7 @@ let tastersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let language = getLanguage ctx
         let tasters = dc.FetchTasters beerTasteGuid
 
-        TastersView.view beerTasteGuid language (pageContext ctx) tasters
+        TastersView.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) tasters
         |> htmlView
         <| ctx
 
@@ -280,21 +285,9 @@ let scoresView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         let tasters = dc.FetchTasters beerTasteGuid
         let scores = dc.FetchScores beerTasteGuid
 
-        ScoresView.view beerTasteGuid language (pageContext ctx) beers tasters scores
+        ScoresView.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) beers tasters scores
         |> htmlView
         <| ctx
-
-let beerTasteView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
-    fun ctx ->
-        let language = getLanguage ctx
-
-        match dc.FetchBeerTaste beerTasteGuid with
-        | Some beerTaste ->
-            BeerTasteView.view beerTaste language (pageContext ctx)
-            |> htmlView
-            <| ctx
-        | None -> "BeerTaste not found" |> notFound <| ctx
-
 
 type SessionRequest = { idToken: string }
 
@@ -578,23 +571,48 @@ let postScore (dc: DataCache) (storage: BeerTasteTableStorage) (token: string) :
 // Admin dashboard: /{guid}/admin
 // ---------------------------------------------------------------------------
 
-/// Runs the handler only for a logged-in admin. Not logged in -> 401 login prompt, not admin -> 403.
-let requireAdmin (beerTasteGuid: string) (handler: User -> EndpointHandler) : EndpointHandler =
+let private adminMessage
+    (ctx: HttpContext)
+    (beerTasteGuid: string)
+    (beerTaste: BeerTaste option)
+    (status: int)
+    (message: string)
+    : Task =
+    ctx.SetStatusCode status
+    ctx.WriteHtmlView(AdminView.messageView beerTasteGuid (getLanguage ctx) (pageContext ctx beerTaste) message)
+
+/// Runs the handler only for a logged-in admin of the event. Not a GUID -> 404, not logged in -> 401 login
+/// prompt, unknown event -> 404, not admin for the event -> 403. The event is read from storage (not the cache),
+/// so a revoked event admin loses access on their very next request.
+let requireAdmin
+    (storage: BeerTasteTableStorage)
+    (beerTasteGuid: string)
+    (handler: User -> AdminRole -> BeerTaste -> EndpointHandler)
+    : EndpointHandler =
     fun ctx ->
         setNoLeakHeaders ctx
         let language = getLanguage ctx
+        let t = getTranslations language
 
         if not (isGuid beerTasteGuid) then
-            notFound (getTranslations language).PageNotFound ctx
+            notFound t.PageNotFound ctx
         else
             match getCurrentUser ctx with
             | None ->
                 ctx.SetStatusCode StatusCodes.Status401Unauthorized
-                ctx.WriteHtmlView(AdminView.loginRequiredView beerTasteGuid language (pageContext ctx))
-            | Some _ when not (pageContext ctx).IsAdmin ->
-                ctx.SetStatusCode StatusCodes.Status403Forbidden
-                ctx.WriteHtmlView(AdminView.forbiddenView beerTasteGuid language (pageContext ctx))
-            | Some user -> handler user ctx
+                ctx.WriteHtmlView(AdminView.loginRequiredView beerTasteGuid language (pageContext ctx None))
+            | Some user ->
+                match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
+                | None -> adminMessage ctx beerTasteGuid None StatusCodes.Status404NotFound t.EventNotFound
+                | Some beerTaste ->
+                    match adminRole ctx (Some beerTaste) with
+                    | None ->
+                        ctx.SetStatusCode StatusCodes.Status403Forbidden
+
+                        ctx.WriteHtmlView(
+                            AdminView.forbiddenView beerTasteGuid language (pageContext ctx (Some beerTaste))
+                        )
+                    | Some role -> handler user role beerTaste ctx
 
 let private noticeText (t: Translations) (code: string) : string option =
     match code with
@@ -623,10 +641,32 @@ let private noticeText (t: Translations) (code: string) : string option =
     | "invalidyear" -> Some t.BirthYearInvalid
     | "tasterlocked" -> Some t.TastersLockedWhenPresented
     | "removelocked" -> Some t.RemoveOnlyInSetup
+    // Event details (Home page)
+    | "eventupdated" -> Some t.EventUpdated
+    | "invaliddate" -> Some t.EventDateInvalid
+    | "descriptiontoolong" -> Some(t.EventDescriptionTooLong BeerTasteStorage.MaxDescriptionLength)
+    | "adminlocked" -> Some t.AdminEmailLocked
+    // Beers page
+    | "beerupdated" -> Some t.BeerUpdated
+    | "beeradded" -> Some t.BeerAdded
+    | "beerremoved" -> Some t.BeerRemoved
+    | "beerslocked" -> Some t.BeersLockedWhenPresented
+    | "beeraddremovelocked" -> Some t.BeerAddRemoveOnlyInSetup
+    | "unknownbeer" -> Some t.UnknownBeer
+    | "beeraddfailed" -> Some t.BeerAddFailed
+    | "beernamemissing" -> Some t.BeerNameRequired
+    | "invalidabv" -> Some t.BeerAbvInvalid
+    | "invalidvolume" -> Some t.BeerVolumeInvalid
+    | "invalidprice" -> Some t.BeerPriceInvalid
+    | "toolong-name" -> Some(t.BeerFieldTooLong t.Name Beers.MaxTextLength)
+    | "toolong-type" -> Some(t.BeerFieldTooLong t.Type Beers.MaxTextLength)
+    | "toolong-origin" -> Some(t.BeerFieldTooLong t.Origin Beers.MaxTextLength)
+    | "toolong-producer" -> Some(t.BeerFieldTooLong t.Producer Beers.MaxTextLength)
+    | "toolong-packaging" -> Some(t.BeerFieldTooLong t.Packaging Beers.MaxTextLength)
     | _ -> None
 
-/// Notice from the query string. "linkssent" and "resultssent" carry their numbers in `sent` and `failed`
-/// (comma-separated names).
+/// Notice from the query string: one code, or several separated by commas (e.g. every invalid field of a beer
+/// form). "linkssent" and "resultssent" carry their numbers in `sent` and `failed` (comma-separated names).
 let private noticeFromQuery (t: Translations) (ctx: HttpContext) : string option =
     let sentAndFailed () =
         let sent =
@@ -643,11 +683,63 @@ let private noticeFromQuery (t: Translations) (ctx: HttpContext) : string option
     match ctx.Request.Query["notice"].ToString() with
     | "linkssent" -> Some(sentAndFailed () ||> t.LinksSent)
     | "resultssent" -> Some(sentAndFailed () ||> t.ResultsSent)
-    | code -> noticeText t code
+    | codes ->
+        match
+            codes.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            |> List.ofArray
+            |> List.choose (noticeText t)
+        with
+        | [] -> None
+        | texts -> Some(String.concat " " texts)
 
-let private adminMessage (ctx: HttpContext) (beerTasteGuid: string) (status: int) (message: string) : Task =
-    ctx.SetStatusCode status
-    ctx.WriteHtmlView(AdminView.messageView beerTasteGuid (getLanguage ctx) (pageContext ctx) message)
+/// The edit forms of an event page for an admin of the event; None for everyone else.
+let private adminForms (ctx: HttpContext) (beerTaste: BeerTaste) (notice: string option) : Layout.AdminForms option =
+    adminRole ctx (Some beerTaste)
+    |> Option.map (fun role -> {
+        Antiforgery = fun () -> FormHelpers.antiforgeryInput ctx
+        Role = role
+        Notice = notice
+    })
+
+/// Renders the Beers page; with edit forms for admins of the event (then `no-store`, as the forms carry an
+/// anti-forgery token). `confirmRemove` asks the admin to confirm removing that beer.
+let private renderBeers
+    (ctx: HttpContext)
+    (beers: Beer list)
+    (beerTaste: BeerTaste)
+    (notice: string option)
+    (confirmRemove: int option)
+    : Task =
+    let forms = adminForms ctx beerTaste notice
+
+    if forms.IsSome then
+        ctx.Response.Headers.CacheControl <- "no-store"
+
+    ctx.WriteHtmlView(
+        BeersView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) beers forms confirmRemove
+    )
+
+let beersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
+    fun ctx ->
+        let t = getTranslations (getLanguage ctx)
+
+        match dc.FetchBeerTaste beerTasteGuid with
+        | Some beerTaste -> renderBeers ctx (dc.FetchBeers beerTasteGuid) beerTaste (noticeFromQuery t ctx) None
+        | None -> notFound t.EventNotFound ctx
+
+let beerTasteView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
+    fun ctx ->
+        let t = getTranslations (getLanguage ctx)
+
+        match dc.FetchBeerTaste beerTasteGuid with
+        | Some beerTaste ->
+            let forms = adminForms ctx beerTaste (noticeFromQuery t ctx)
+
+            if forms.IsSome then
+                ctx.Response.Headers.CacheControl <- "no-store"
+
+            ctx.WriteHtmlView(BeerTasteView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) forms)
+        | None -> "BeerTaste not found" |> notFound <| ctx
 
 /// Renders the dashboard from fresh storage data (no cache).
 let private renderAdmin
@@ -672,36 +764,43 @@ let private renderAdmin
         Confirm = confirm
     }
 
-    ctx.WriteHtmlView(AdminView.view language (pageContext ctx) (fun () -> FormHelpers.antiforgeryInput ctx) model)
+    ctx.WriteHtmlView(
+        AdminView.view language (pageContext ctx (Some beerTaste)) (fun () -> FormHelpers.antiforgeryInput ctx) model
+    )
 
 let adminPage (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
-    requireAdmin beerTasteGuid (fun _ ctx ->
+    requireAdmin storage beerTasteGuid (fun _ _ beerTaste ctx ->
         let t = getTranslations (getLanguage ctx)
+        renderAdmin ctx storage beerTaste (noticeFromQuery t ctx) None)
 
-        match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
-        | None -> adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
-        | Some beerTaste -> renderAdmin ctx storage beerTaste (noticeFromQuery t ctx) None)
+/// Common start of admin POSTs: admin check for the event (by requireAdmin, which also looks up the event)
+/// and anti-forgery. The handler gets the user, their role and the event.
+let private adminPostAs
+    (storage: BeerTasteTableStorage)
+    (beerTasteGuid: string)
+    (handler: User -> AdminRole -> BeerTaste -> IFormCollection -> HttpContext -> Task)
+    : EndpointHandler =
+    requireAdmin storage beerTasteGuid (fun user role beerTaste ctx ->
+        task {
+            let t = getTranslations (getLanguage ctx)
 
-/// Common start of admin POSTs: admin check, anti-forgery and event lookup.
+            match! FormHelpers.validateAntiforgery ctx with
+            | Error _ ->
+                return!
+                    adminMessage ctx beerTasteGuid (Some beerTaste) StatusCodes.Status400BadRequest t.RequestRejected
+            | Ok() ->
+                let! form = ctx.Request.ReadFormAsync()
+                return! handler user role beerTaste form ctx
+        }
+        :> Task)
+
+/// adminPostAs for handlers that only need the event.
 let private adminPost
     (storage: BeerTasteTableStorage)
     (beerTasteGuid: string)
     (handler: BeerTaste -> IFormCollection -> HttpContext -> Task)
     : EndpointHandler =
-    requireAdmin beerTasteGuid (fun _ ctx ->
-        task {
-            let t = getTranslations (getLanguage ctx)
-
-            match! FormHelpers.validateAntiforgery ctx with
-            | Error _ -> return! adminMessage ctx beerTasteGuid StatusCodes.Status400BadRequest t.RequestRejected
-            | Ok() ->
-                match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
-                | None -> return! adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound t.EventNotFound
-                | Some beerTaste ->
-                    let! form = ctx.Request.ReadFormAsync()
-                    return! handler beerTaste form ctx
-        }
-        :> Task)
+    adminPostAs storage beerTasteGuid (fun _ _ beerTaste form ctx -> handler beerTaste form ctx)
 
 let postAdminState (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
     adminPost storage beerTasteGuid (fun beerTaste form ctx ->
@@ -962,7 +1061,7 @@ let postAdminSendResults (dc: DataCache) (storage: BeerTasteTableStorage) (beerT
 /// Sends the results email only to the logged-in admin's verified email address. Not recorded.
 /// Allowed when scoring is finished (Closed or Presented).
 let postAdminSendTest (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
-    adminPost storage beerTasteGuid (fun beerTaste _ ctx ->
+    adminPostAs storage beerTasteGuid (fun user _ beerTaste _ ctx ->
         task {
             let t = getTranslations (getLanguage ctx)
             let adminUrl = $"/{beerTasteGuid}/admin"
@@ -970,10 +1069,10 @@ let postAdminSendTest (storage: BeerTasteTableStorage) (beerTasteGuid: string) :
             let withNotice code =
                 seeOther $"{adminUrl}?notice={code}#results-email" ctx
 
-            match ctx.RequestServices.GetRequiredService<WebEmail>().Config, getCurrentUser ctx with
+            match ctx.RequestServices.GetRequiredService<WebEmail>().Config, user with
             | None, _ -> return! withNotice "emailnotconfigured"
             | Some _, _ when not (AdminView.canSendTest beerTaste.ScoringState) -> return! withNotice "testnotclosed"
-            | Some emailConfig, Some({ Email = Some email } as user) ->
+            | Some emailConfig, { Email = Some email } ->
                 let message = {
                     To = email
                     ToName = user.Name
@@ -988,14 +1087,13 @@ let postAdminSendTest (storage: BeerTasteTableStorage) (beerTasteGuid: string) :
 
 /// Large signup QR code for a projector or TV. Admin only.
 let adminSignupQr (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
-    requireAdmin beerTasteGuid (fun _ ctx ->
+    requireAdmin storage beerTasteGuid (fun _ _ beerTaste ctx ->
         let language = getLanguage ctx
+        let url = AdminView.signupUrl (baseUrl ctx) beerTasteGuid
 
-        match BeerTasteStorage.fetchBeerTaste storage beerTasteGuid with
-        | None -> adminMessage ctx beerTasteGuid StatusCodes.Status404NotFound (getTranslations language).EventNotFound
-        | Some beerTaste ->
-            let url = AdminView.signupUrl (baseUrl ctx) beerTasteGuid
-            ctx.WriteHtmlView(AdminView.signupQrView language (pageContext ctx) beerTaste url (QrCode.svg url)))
+        ctx.WriteHtmlView(
+            AdminView.signupQrView language (pageContext ctx (Some beerTaste)) beerTaste url (QrCode.svg url)
+        ))
 
 /// Notice code for the first invalid field of an admin taster edit.
 let private fieldErrorCode (error: TasterFieldError) : string =
@@ -1073,6 +1171,182 @@ let postAdminRemoveTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beer
                     do! Tasters.removeTaster storage beerTasteGuid taster
                     dc.Invalidate beerTasteGuid
                     return! withNotice "tasterremoved"
+        })
+
+// ---------------------------------------------------------------------------
+// Event details (Home page) and beers (Beers page), edited by admins of the event
+// ---------------------------------------------------------------------------
+
+let private sameEmail (a: string option) (b: string option) =
+    let normalized =
+        Option.map (fun (s: string) -> s.Trim())
+        >> Option.filter (fun s -> s <> "")
+
+    match normalized a, normalized b with
+    | Some x, Some y -> String.Equals(x, y, StringComparison.OrdinalIgnoreCase)
+    | None, None -> true
+    | _ -> false
+
+/// Saves the description and date, and for a global admin the event admin email. Allowed in every state.
+/// Form: description, date, adminEmail (global admins only; empty clears the assignment).
+let postAdminEvent (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPostAs storage beerTasteGuid (fun _ role beerTaste form ctx ->
+        task {
+            let withNotice (code: string) =
+                seeOther $"/{beerTasteGuid}?notice={code}" ctx
+
+            // None when the form has no admin email field (the event admin's form never has one)
+            let postedAdminEmail =
+                if form.ContainsKey "adminEmail" then
+                    Some((formValue form "adminEmail").Trim())
+                else
+                    None
+
+            let adminEmailChanged =
+                postedAdminEmail
+                |> Option.exists (fun posted -> not (sameEmail (Some posted) beerTaste.AdminEmail))
+
+            let adminEmail =
+                match postedAdminEmail with
+                | None
+                | Some "" -> Ok None
+                | Some posted -> Tasters.validateEmail posted |> Result.map Some
+
+            if
+                adminEmailChanged
+                && not (EventAdmins.canAssignAdmin (Some role))
+            then
+                return! withNotice "adminlocked"
+            else
+                match
+                    BeerTasteStorage.validateDetails (formValue form "description") (formValue form "date"), adminEmail
+                with
+                | Error errors, _ ->
+                    let codes =
+                        errors
+                        |> List.map (function
+                            | DescriptionTooLong -> "descriptiontoolong"
+                            | DateInvalid -> "invaliddate")
+
+                    return! withNotice (String.concat "," codes)
+                | _, Error _ -> return! withNotice "invalidemail"
+                | Ok(description, date), Ok newAdminEmail ->
+                    BeerTasteStorage.updateDetails storage beerTaste description date
+
+                    if adminEmailChanged then
+                        BeerTasteStorage.setAdminEmail storage beerTaste newAdminEmail
+
+                    dc.Invalidate beerTasteGuid
+                    return! withNotice "eventupdated"
+        })
+
+let private beerInput (form: IFormCollection) : BeerInput = {
+    Name = formValue form "name"
+    BeerType = formValue form "beerType"
+    Origin = formValue form "origin"
+    Producer = formValue form "producer"
+    ABV = formValue form "abv"
+    Volume = formValue form "volume"
+    Price = formValue form "price"
+    Packaging = formValue form "packaging"
+}
+
+/// Notice codes for every invalid field of a beer form, comma-separated.
+let private beerErrorCodes (errors: BeerFieldError list) : string =
+    errors
+    |> List.map (function
+        | BeerNameMissing -> "beernamemissing"
+        | BeerFieldTooLong NameField -> "toolong-name"
+        | BeerFieldTooLong BeerTypeField -> "toolong-type"
+        | BeerFieldTooLong OriginField -> "toolong-origin"
+        | BeerFieldTooLong ProducerField -> "toolong-producer"
+        | BeerFieldTooLong PackagingField -> "toolong-packaging"
+        | AbvInvalid -> "invalidabv"
+        | VolumeInvalid -> "invalidvolume"
+        | PriceInvalid -> "invalidprice")
+    |> String.concat ","
+
+let private beersNotice (beerTasteGuid: string) (code: string) (ctx: HttpContext) : Task =
+    seeOther $"/{beerTasteGuid}/beers?notice={code}" ctx
+
+/// Edits a beer's details (everything except its id) in Setup, Scoring and Closed.
+/// Form: beerId, name, beerType, origin, producer, abv, volume, price, packaging.
+let postAdminBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let withNotice code = beersNotice beerTasteGuid code ctx
+
+            if not (BeerEdits.canEdit beerTaste.ScoringState) then
+                return! withNotice "beerslocked"
+            else
+                match formValue form "beerId" |> tryParseInt with
+                | None -> return! withNotice "unknownbeer"
+                | Some beerId ->
+                    match Beers.validateBeer beerId (beerInput form) with
+                    | Error errors -> return! withNotice (beerErrorCodes errors)
+                    | Ok beer ->
+                        let! result = Beers.updateBeer storage beerTasteGuid beer
+                        dc.Invalidate beerTasteGuid
+
+                        match result with
+                        | Ok _ -> return! withNotice "beerupdated"
+                        | Error _ -> return! withNotice "unknownbeer"
+        })
+
+/// Adds a beer with the next free id. Only in Setup. If another admin took the id at the same time, the id is
+/// computed again and the insert retried once. Form: name, beerType, origin, producer, abv, volume, price, packaging.
+let postAdminAddBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let withNotice code = beersNotice beerTasteGuid code ctx
+
+            if not (BeerEdits.canAddOrRemove beerTaste.ScoringState) then
+                return! withNotice "beeraddremovelocked"
+            else
+                match Beers.validateBeer 0 (beerInput form) with
+                | Error errors -> return! withNotice (beerErrorCodes errors)
+                | Ok beer ->
+                    let add () =
+                        let id = Beers.nextBeerId (Beers.fetchBeers storage beerTasteGuid)
+                        Beers.addBeer storage beerTasteGuid { beer with Id = id }
+
+                    let! result =
+                        task {
+                            match! add () with
+                            | Error BeerIdTaken -> return! add ()
+                            | result -> return result
+                        }
+
+                    dc.Invalidate beerTasteGuid
+
+                    match result with
+                    | Ok _ -> return! withNotice "beeradded"
+                    | Error _ -> return! withNotice "beeraddfailed"
+        })
+
+/// Removes a beer after a confirmation step. Only in Setup (no score rows exist yet). Form: beerId, confirm = yes.
+let postAdminRemoveBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let withNotice code = beersNotice beerTasteGuid code ctx
+
+            if not (BeerEdits.canAddOrRemove beerTaste.ScoringState) then
+                return! withNotice "beeraddremovelocked"
+            else
+                let beers = Beers.fetchBeers storage beerTasteGuid
+
+                match
+                    formValue form "beerId"
+                    |> tryParseInt
+                    |> Option.bind (fun id -> beers |> List.tryFind (fun b -> b.Id = id))
+                with
+                | None -> return! withNotice "unknownbeer"
+                | Some beer when formValue form "confirm" <> "yes" ->
+                    return! renderBeers ctx beers beerTaste None (Some beer.Id)
+                | Some beer ->
+                    do! Beers.removeBeer storage beerTasteGuid beer.Id
+                    dc.Invalidate beerTasteGuid
+                    return! withNotice "beerremoved"
         })
 
 // ---------------------------------------------------------------------------
@@ -1221,7 +1495,7 @@ let endpoints (dc: DataCache) storage =
             routef "/score/{%s}" (scoringPage dc storage)
             routef "/{%s}/admin" (adminPage storage)
             routef "/{%s}/admin/signup-qr" (adminSignupQr storage)
-            routef "/{%s}/results" (resultsGate resultsIndex)
+            routef "/{%s}/results" (resultsGate (resultsIndex dc))
             routef "/{%s}/results/bestbeers" (resultsGate (bestBeers dc))
             routef "/{%s}/results/controversial" (resultsGate (controversial dc))
             routef "/{%s}/results/deviant" (resultsGate (deviant dc))
@@ -1247,6 +1521,10 @@ let endpoints (dc: DataCache) storage =
             routef "/{%s}/admin/send-test" (postAdminSendTest storage)
             routef "/{%s}/admin/taster" (postAdminTaster dc storage)
             routef "/{%s}/admin/remove-taster" (postAdminRemoveTaster dc storage)
+            routef "/{%s}/admin/event" (postAdminEvent dc storage)
+            routef "/{%s}/admin/beer" (postAdminBeer dc storage)
+            routef "/{%s}/admin/add-beer" (postAdminAddBeer dc storage)
+            routef "/{%s}/admin/remove-beer" (postAdminRemoveBeer dc storage)
         ]
     ]
 
