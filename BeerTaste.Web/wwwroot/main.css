@@ -201,3 +201,122 @@ tr:nth-child(even) {
 .login-widget #logout-link {
     margin-left: 5px;
 }
+
+/* Editable tables (Beers page for admins) */
+.table-scroll {
+    position: relative; /* contains the absolutely positioned .visually-hidden header text */
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.table-scroll table {
+    margin-top: 0;
+}
+
+.beer-table td.actions,
+.beer-table th.actions {
+    white-space: nowrap;
+    width: 1%;
+    text-align: right;
+}
+
+.beer-table tr.editing,
+.beer-table tr.editing:hover {
+    background-color: #fff8e1;
+}
+
+.beer-table tr.editing td {
+    padding: 6px 4px;
+}
+
+.beer-table td input[type="text"] {
+    width: 100%;
+    min-width: 6em;
+    box-sizing: border-box;
+    padding: 6px;
+    font: inherit;
+    border: 1px solid #888888;
+    border-radius: 3px;
+}
+
+.beer-table td input.number {
+    min-width: 4.5em;
+    text-align: right;
+}
+
+.beer-table td input[aria-invalid="true"] {
+    border: 2px solid #b00020;
+    background-color: #fdecee;
+}
+
+.beer-table tr.error-row td,
+.beer-table tr.confirm-row td {
+    background-color: #fdecee;
+    color: #b00020;
+    font-weight: bold;
+}
+
+.beer-table tr.error-row ul {
+    margin: 0;
+    padding-left: 1.2em;
+}
+
+.beer-table td.actions form {
+    display: inline;
+}
+
+.icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: 0 2px;
+    padding: 0;
+    color: #000000;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    text-decoration: none;
+    vertical-align: middle;
+}
+
+.icon-button:hover {
+    background-color: #e0e0e0;
+}
+
+.icon-button:focus-visible {
+    outline: 3px solid #1a73e8;
+    outline-offset: 1px;
+}
+
+.icon-button.danger {
+    color: #b00020;
+}
+
+.icon-button.danger:hover {
+    background-color: #fdecee;
+}
+
+.add-row-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding: 8px 14px;
+    color: #000000;
+    text-decoration: none;
+    border: 1px solid #000000;
+    border-radius: 3px;
+}
+
+.add-row-link:hover {
+    background-color: #000000;
+    color: #ffffff;
+}
+
+.add-row-link:focus-visible {
+    outline: 3px solid #1a73e8;
+    outline-offset: 1px;
+}

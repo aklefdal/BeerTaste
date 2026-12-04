@@ -5,6 +5,7 @@ This document provides guidance to GitHub Copilot when working with the BeerTast
 ## Project Context
 
 BeerTaste is an F# data analysis system for beer tasting events. It uses:
+
 - **F# with .NET 11.0** - Primary language and runtime
 - **Azure Table Storage** - Data persistence
 - **EPPlus** - Excel file operations
@@ -36,14 +37,14 @@ BeerTaste is an F# data analysis system for beer tasting events. It uses:
 
 **When adding code or features, ALWAYS follow these rules:**
 
-| What | Goes Where | Why |
-|------|-----------|-----|
-| Excel operations (EPPlus) | BeerTaste.Console ONLY | Separation of concerns |
-| CLI interactions (Spectre.Console) | BeerTaste.Console ONLY | Separation of concerns |
-| Web hosting (ASP.NET Core/Oxpecker) | BeerTaste.Web ONLY | Separation of concerns |
-| Azure Table Storage operations | BeerTaste.Common ONLY | Single source of truth |
-| Domain models | BeerTaste.Common | Shared across projects |
-| Statistical analysis | BeerTaste.Common | Shared across projects |
+| What                                | Goes Where             | Why                    |
+| ----------------------------------- | ---------------------- | ---------------------- |
+| Excel operations (EPPlus)           | BeerTaste.Console ONLY | Separation of concerns |
+| CLI interactions (Spectre.Console)  | BeerTaste.Console ONLY | Separation of concerns |
+| Web hosting (ASP.NET Core/Oxpecker) | BeerTaste.Web ONLY     | Separation of concerns |
+| Azure Table Storage operations      | BeerTaste.Common ONLY  | Single source of truth |
+| Domain models                       | BeerTaste.Common       | Shared across projects |
+| Statistical analysis                | BeerTaste.Common       | Shared across projects |
 
 ## F# Code Patterns
 
@@ -166,7 +167,7 @@ F# requires dependencies to be compiled before dependents. The order in `.fsproj
 let readBeers (filePath: string) =
     use package = new ExcelPackage(FileInfo(filePath))
     let worksheet = package.Workbook.Worksheets["Beers"]
-    
+
     // Read data...
     beers
 
@@ -194,7 +195,7 @@ let entityToScore (entity: TableEntity) : Score option =
 // Delete before bulk insert pattern
 let addBeers (tableClient: TableClient) (beerTasteGuid: Guid) (beers: Beer list) =
     deleteBeersForBeerTaste tableClient beerTasteGuid
-    
+
     beers
     |> List.map (fun beer -> beerToEntity beerTasteGuid beer)
     |> List.iter (fun entity -> tableClient.UpsertEntity(entity))
@@ -261,7 +262,7 @@ let validateBeers beers =
 
 ```fsharp
 // Access via IConfiguration
-let config = 
+let config =
     ConfigurationBuilder()
         .AddUserSecrets<Program>()
         .AddEnvironmentVariables()
@@ -281,6 +282,7 @@ ExcelPackage.License.SetNonCommercialPersonal("Alf Kåre Lefdal")
 ## Testing Approach
 
 No formal unit tests. Validation through:
+
 1. Script execution (`dotnet fsi scripts/BeerTaste.Report.fsx`)
 2. Console application workflows
 3. Report inspection for correctness
@@ -397,15 +399,15 @@ dotnet fsi BeerTaste.Report.fsx
 
 ## Quick Reference: Where Things Go
 
-| Feature | Project | Module | Reason |
-|---------|---------|--------|--------|
-| New domain type | Common | Beers.fs/Tasters.fs/etc | Shared across projects |
-| Excel read/write | Console | Beers.fs/Tasters.fs/Scores.fs | EPPlus exclusive to Console |
-| Azure CRUD | Common | Beers.fs/Tasters.fs/etc | Single source of truth |
-| User prompt | Console | Workflow.fs | Spectre.Console exclusive to Console |
-| Statistical function | Common | Results.fs | Shared analysis logic |
-| Web page template | Web | templates/*.fs | Oxpecker exclusive to Web |
-| Configuration loading | Console | Configuration.fs | Console-specific setup |
+| Feature               | Project | Module                        | Reason                               |
+| --------------------- | ------- | ----------------------------- | ------------------------------------ |
+| New domain type       | Common  | Beers.fs/Tasters.fs/etc       | Shared across projects               |
+| Excel read/write      | Console | Beers.fs/Tasters.fs/Scores.fs | EPPlus exclusive to Console          |
+| Azure CRUD            | Common  | Beers.fs/Tasters.fs/etc       | Single source of truth               |
+| User prompt           | Console | Workflow.fs                   | Spectre.Console exclusive to Console |
+| Statistical function  | Common  | Results.fs                    | Shared analysis logic                |
+| Web page template     | Web     | templates/\*.fs               | Oxpecker exclusive to Web            |
+| Configuration loading | Console | Configuration.fs              | Console-specific setup               |
 
 ## Taster Signup and Editing (Web)
 
@@ -420,18 +422,21 @@ dotnet fsi BeerTaste.Report.fsx
 - Web: `Layout.PageContext.AdminRole: AdminRole option` (use `Layout.isAdmin page`), built by `pageContext ctx (beerTaste: BeerTaste option)` / `eventPageContext dc guid ctx`; the homepage passes `None`. `requireAdmin storage guid (fun user role beerTaste -> …)` reads the event from storage (revocation takes effect on the next request): not a GUID → 404, not logged in → 401, unknown event → 404, no role → 403. `requireResultsVisible` uses the same per-event role.
 - Event Home page (`/{guid}`, `BeerTasteView.fs`): admins of the event get a form for description and date (every state); global admins also edit the event admin email, the event admin sees it read-only. `POST /{guid}/admin/event` → `BeerTasteStorage.validateDetails` (description ≤ 200 chars, date `yyyy-MM-dd`), `Tasters.validateEmail`, `BeerTasteStorage.updateDetails` and `setAdminEmail` (merge updates; a cleared assignment is stored as `""`). A changed `adminEmail` from an event admin is refused (`adminlocked`). The short name is never editable.
 - Beers page (`/{guid}/beers`, `BeersView.fs`): admins of the event edit beer details in `Setup`/`Scoring`/`Closed` (`BeerEdits.canEdit`, `POST /{guid}/admin/beer`), and add or remove beers only in `Setup` (`BeerEdits.canAddOrRemove`, `POST /{guid}/admin/add-beer`, `POST /{guid}/admin/remove-beer` with a confirm step). Beer ids never change; a new beer gets `Beers.nextBeerId` (highest + 1).
+- Beers page edit modes: editing happens in the table itself. `BeersView.BeerRowMode` (`Viewing | Editing | Adding | ConfirmingRemove`) is chosen by `?edit={id}`, `?remove={id}` or `?add=1` (in that order, `beerRowMode` in `Program.fs`) and falls back to `Viewing` unless the viewer is admin for the event, the state allows the action and the beer exists. The edit/add row puts one `<form id="beer-form">` in its last cell; the cell inputs use `form="beer-form"` and `aria-label` (works without JS). Invalid input re-renders the page with 422 and the row still in edit/add mode with the entered values (`aria-invalid`, error row with `role="alert"`); successful saves redirect to `?notice=…#beer-{id}`. Icons come from `templates/Icons.fs` (inline SVG; `iconLink`/`iconButton` put `aria-label` and `title` on the control); styles in `wwwroot/main.css`.
 - Common: `Beers.validateBeer id input` (`BeerInput` → `Result<Beer, BeerFieldError list>`, every error collected), `Beers.parseDecimal` (comma or period), `Beers.addBeer` (409 → `BeerIdTaken`, the handler retries once), `Beers.updateBeer` (404 → `BeerNotFound`), `Beers.removeBeer`.
-- Edit forms are rendered only for admins of the event (`Layout.AdminForms`, responses `Cache-Control: no-store`); writes call `dc.Invalidate guid` and redirect (303) with `?notice=` codes (several may be comma-separated) mapped by `noticeText` in `Program.fs`. The admin dashboard links to both pages.
+- Edit forms are rendered only for admins of the event (`Layout.AdminForms`, responses `Cache-Control: no-store`); writes call `dc.Invalidate guid` and redirect (303) with `?notice=` codes (except invalid beer input, see above) (several may be comma-separated) mapped by `noticeText` in `Program.fs`. The admin dashboard links to both pages.
 - **Warning:** the Console Beers push in `Setup` replaces all beers, including beers added or edited on the web.
 
 ## Code Formatting
 
 All F# code uses:
+
 - **Stroustrup brace style**
 - **120 character line width**
 - **Enforced by Fantomas + EditorConfig**
 
 Run before committing:
+
 ```bash
 ./Format.ps1
 ```
@@ -445,6 +450,7 @@ If the only files changed are under `openspec/` (proposals, designs, specs, task
 ## Summary
 
 When working with BeerTaste:
+
 1. **Follow the three-layer architecture** - respect dependency boundaries
 2. **Use F# functional patterns** - Option types, pattern matching, piping
 3. **Keep modules focused** - single responsibility, clear names

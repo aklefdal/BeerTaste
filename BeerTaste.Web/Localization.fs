@@ -227,6 +227,10 @@ type Translations = {
     EditBeer: string
     AddBeer: string
     RemoveBeer: string
+    /// Cancel an edit or the add row
+    CancelEdit: string
+    /// The id cell of the add row
+    NewBeer: string
     /// beer id -> beer name -> question
     ConfirmRemoveBeer: int -> string -> string
     ConfirmRemoveBeerButton: string
@@ -499,6 +503,8 @@ let englishTranslations: Translations = {
     EditBeer = "Edit beer"
     AddBeer = "Add beer"
     RemoveBeer = "Remove beer"
+    CancelEdit = "Cancel"
+    NewBeer = "New"
     ConfirmRemoveBeer = fun id name -> $"Remove beer {id} ({name}) from the tasting?"
     ConfirmRemoveBeerButton = "Yes, remove"
     AbvLabel = "ABV (%)"
@@ -770,6 +776,8 @@ let norwegianTranslations: Translations = {
     EditBeer = "Rediger øl"
     AddBeer = "Legg til øl"
     RemoveBeer = "Fjern øl"
+    CancelEdit = "Avbryt"
+    NewBeer = "Ny"
     ConfirmRemoveBeer = fun id name -> $"Fjerne øl {id} ({name}) fra smakingen?"
     ConfirmRemoveBeerButton = "Ja, fjern"
     AbvLabel = "Alkohol (%)"

@@ -654,15 +654,6 @@ let private noticeText (t: Translations) (code: string) : string option =
     | "beeraddremovelocked" -> Some t.BeerAddRemoveOnlyInSetup
     | "unknownbeer" -> Some t.UnknownBeer
     | "beeraddfailed" -> Some t.BeerAddFailed
-    | "beernamemissing" -> Some t.BeerNameRequired
-    | "invalidabv" -> Some t.BeerAbvInvalid
-    | "invalidvolume" -> Some t.BeerVolumeInvalid
-    | "invalidprice" -> Some t.BeerPriceInvalid
-    | "toolong-name" -> Some(t.BeerFieldTooLong t.Name Beers.MaxTextLength)
-    | "toolong-type" -> Some(t.BeerFieldTooLong t.Type Beers.MaxTextLength)
-    | "toolong-origin" -> Some(t.BeerFieldTooLong t.Origin Beers.MaxTextLength)
-    | "toolong-producer" -> Some(t.BeerFieldTooLong t.Producer Beers.MaxTextLength)
-    | "toolong-packaging" -> Some(t.BeerFieldTooLong t.Packaging Beers.MaxTextLength)
     | _ -> None
 
 /// Notice from the query string: one code, or several separated by commas (e.g. every invalid field of a beer
@@ -701,30 +692,59 @@ let private adminForms (ctx: HttpContext) (beerTaste: BeerTaste) (notice: string
         Notice = notice
     })
 
-/// Renders the Beers page; with edit forms for admins of the event (then `no-store`, as the forms carry an
-/// anti-forgery token). `confirmRemove` asks the admin to confirm removing that beer.
+/// Renders the Beers page; with edit controls for admins of the event (then `no-store`, as the forms carry an
+/// anti-forgery token). `mode` puts one row in edit, add or confirm-remove mode (ignored for visitors).
 let private renderBeers
     (ctx: HttpContext)
     (beers: Beer list)
     (beerTaste: BeerTaste)
     (notice: string option)
-    (confirmRemove: int option)
+    (mode: BeersView.BeerRowMode)
     : Task =
     let forms = adminForms ctx beerTaste notice
 
     if forms.IsSome then
         ctx.Response.Headers.CacheControl <- "no-store"
 
-    ctx.WriteHtmlView(
-        BeersView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) beers forms confirmRemove
-    )
+    ctx.WriteHtmlView(BeersView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) beers forms mode)
+
+/// The row mode the query string asks for: `?edit={id}`, `?remove={id}` or `?add=1`, in that order. `Viewing`
+/// unless the viewer is admin for the event, the state allows the action and the beer exists.
+let private beerRowMode (ctx: HttpContext) (beerTaste: BeerTaste) (beers: Beer list) : BeersView.BeerRowMode =
+    let query (name: string) =
+        match ctx.Request.Query[name].ToString() with
+        | "" -> None
+        | value -> Some value
+
+    let findBeer (value: string) =
+        tryParseInt value
+        |> Option.bind (fun id -> beers |> List.tryFind (fun b -> b.Id = id))
+
+    let state = beerTaste.ScoringState
+
+    if (adminRole ctx (Some beerTaste)).IsNone then
+        BeersView.Viewing
+    else
+        match query "edit", query "remove", query "add" with
+        | Some edit, _, _ ->
+            match findBeer edit with
+            | Some beer when BeerEdits.canEdit state -> BeersView.Editing(beer.Id, BeersView.beerToInput beer, [])
+            | _ -> BeersView.Viewing
+        | None, Some remove, _ ->
+            match findBeer remove with
+            | Some beer when BeerEdits.canAddOrRemove state -> BeersView.ConfirmingRemove beer.Id
+            | _ -> BeersView.Viewing
+        | None, None, Some "1" when BeerEdits.canAddOrRemove state -> BeersView.Adding(BeersView.emptyInput, [])
+        | _ -> BeersView.Viewing
 
 let beersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let t = getTranslations (getLanguage ctx)
 
         match dc.FetchBeerTaste beerTasteGuid with
-        | Some beerTaste -> renderBeers ctx (dc.FetchBeers beerTasteGuid) beerTaste (noticeFromQuery t ctx) None
+        | Some beerTaste ->
+            let beers = dc.FetchBeers beerTasteGuid
+            renderBeers ctx beers beerTaste (noticeFromQuery t ctx) (beerRowMode ctx beerTaste beers)
         | None -> notFound t.EventNotFound ctx
 
 let beerTasteView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
@@ -1251,23 +1271,22 @@ let private beerInput (form: IFormCollection) : BeerInput = {
     Packaging = formValue form "packaging"
 }
 
-/// Notice codes for every invalid field of a beer form, comma-separated.
-let private beerErrorCodes (errors: BeerFieldError list) : string =
-    errors
-    |> List.map (function
-        | BeerNameMissing -> "beernamemissing"
-        | BeerFieldTooLong NameField -> "toolong-name"
-        | BeerFieldTooLong BeerTypeField -> "toolong-type"
-        | BeerFieldTooLong OriginField -> "toolong-origin"
-        | BeerFieldTooLong ProducerField -> "toolong-producer"
-        | BeerFieldTooLong PackagingField -> "toolong-packaging"
-        | AbvInvalid -> "invalidabv"
-        | VolumeInvalid -> "invalidvolume"
-        | PriceInvalid -> "invalidprice")
-    |> String.concat ","
-
 let private beersNotice (beerTasteGuid: string) (code: string) (ctx: HttpContext) : Task =
     seeOther $"/{beerTasteGuid}/beers?notice={code}" ctx
+
+/// Redirects to the Beers page with a notice, scrolled to the beer's row.
+let private beersNoticeAt (beerTasteGuid: string) (code: string) (beerId: int) (ctx: HttpContext) : Task =
+    seeOther $"/{beerTasteGuid}/beers?notice={code}#beer-{beerId}" ctx
+
+/// Renders the Beers page with status 422 and the row still in edit (or add) mode with the entered values.
+let private renderBeersInvalid
+    (ctx: HttpContext)
+    (beers: Beer list)
+    (beerTaste: BeerTaste)
+    (mode: BeersView.BeerRowMode)
+    : Task =
+    ctx.SetStatusCode StatusCodes.Status422UnprocessableEntity
+    renderBeers ctx beers beerTaste None mode
 
 /// Edits a beer's details (everything except its id) in Setup, Scoring and Closed.
 /// Form: beerId, name, beerType, origin, producer, abv, volume, price, packaging.
@@ -1282,14 +1301,22 @@ let postAdminBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGui
                 match formValue form "beerId" |> tryParseInt with
                 | None -> return! withNotice "unknownbeer"
                 | Some beerId ->
-                    match Beers.validateBeer beerId (beerInput form) with
-                    | Error errors -> return! withNotice (beerErrorCodes errors)
+                    let input = beerInput form
+
+                    match Beers.validateBeer beerId input with
+                    | Error errors ->
+                        let beers = Beers.fetchBeers storage beerTasteGuid
+
+                        if beers |> List.exists (fun b -> b.Id = beerId) then
+                            return! renderBeersInvalid ctx beers beerTaste (BeersView.Editing(beerId, input, errors))
+                        else
+                            return! withNotice "unknownbeer"
                     | Ok beer ->
                         let! result = Beers.updateBeer storage beerTasteGuid beer
                         dc.Invalidate beerTasteGuid
 
                         match result with
-                        | Ok _ -> return! withNotice "beerupdated"
+                        | Ok _ -> return! beersNoticeAt beerTasteGuid "beerupdated" beer.Id ctx
                         | Error _ -> return! withNotice "unknownbeer"
         })
 
@@ -1303,8 +1330,12 @@ let postAdminAddBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTaste
             if not (BeerEdits.canAddOrRemove beerTaste.ScoringState) then
                 return! withNotice "beeraddremovelocked"
             else
-                match Beers.validateBeer 0 (beerInput form) with
-                | Error errors -> return! withNotice (beerErrorCodes errors)
+                let input = beerInput form
+
+                match Beers.validateBeer 0 input with
+                | Error errors ->
+                    let beers = Beers.fetchBeers storage beerTasteGuid
+                    return! renderBeersInvalid ctx beers beerTaste (BeersView.Adding(input, errors))
                 | Ok beer ->
                     let add () =
                         let id = Beers.nextBeerId (Beers.fetchBeers storage beerTasteGuid)
@@ -1320,7 +1351,7 @@ let postAdminAddBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTaste
                     dc.Invalidate beerTasteGuid
 
                     match result with
-                    | Ok _ -> return! withNotice "beeradded"
+                    | Ok added -> return! beersNoticeAt beerTasteGuid "beeradded" added.Id ctx
                     | Error _ -> return! withNotice "beeraddfailed"
         })
 
@@ -1342,7 +1373,7 @@ let postAdminRemoveBeer (dc: DataCache) (storage: BeerTasteTableStorage) (beerTa
                 with
                 | None -> return! withNotice "unknownbeer"
                 | Some beer when formValue form "confirm" <> "yes" ->
-                    return! renderBeers ctx beers beerTaste None (Some beer.Id)
+                    return! renderBeers ctx beers beerTaste None (BeersView.ConfirmingRemove beer.Id)
                 | Some beer ->
                     do! Beers.removeBeer storage beerTasteGuid beer.Id
                     dc.Invalidate beerTasteGuid
