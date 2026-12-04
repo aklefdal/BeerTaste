@@ -186,6 +186,12 @@ let private linkIcons
                     input (type' = "hidden", name = "taster", value = taster.Name)
                     Icons.iconButton (t.SendLinkByEmailTo taster.Name) Icons.mail
                 }
+            elif
+                links.EmailEnabled
+                && canSendLinks beerTaste.ScoringState
+            then
+                // Keeps the edit and delete icons in line with the rows that have an email icon
+                span(class' = "icon-placeholder").attr("aria-hidden", "true")
         }
 
 /// A read-only taster row with the masked email; admins get the link icons and the edit and delete icons the
@@ -315,7 +321,7 @@ let private confirmRemoveRow
 
 /// The form that sends the scoring links to all tasters with an email address (`confirm` = the confirmed step).
 let private sendAllForm (guid: string) (forms: AdminForms) (confirm: bool) (label: string) : HtmlElement =
-    form (method = "post", action = $"/{guid}/admin/send-links") {
+    form (method = "post", action = $"/{guid}/admin/send-links", class' = "inline") {
         forms.Antiforgery()
         // Empty taster name = all tasters
         input (type' = "hidden", name = "taster", value = "")

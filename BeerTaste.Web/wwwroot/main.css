@@ -300,6 +300,15 @@ tr:nth-child(even) {
     background-color: #fdecee;
 }
 
+/* Empty space the size of an icon button, so the icons of a row line up with the other rows */
+.icon-placeholder {
+    display: inline-block;
+    width: 36px;
+    height: 36px;
+    margin: 0 2px;
+    vertical-align: middle;
+}
+
 /* Controls that only work with JavaScript (copy.js adds the "js" class to <html>) */
 html:not(.js) .js-only {
     display: none;
