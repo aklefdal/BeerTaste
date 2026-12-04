@@ -69,6 +69,15 @@ type TasterWriteError =
     /// The taster to change does not exist (any more)
     | TasterNotFound
 
+/// Why an admin's taster edit or add (Tasters page) was rejected.
+type TasterAdminError =
+    /// A field is missing or invalid
+    | Field of TasterFieldError
+    /// Another taster in the event already has the name (case-insensitive, trimmed)
+    | NameAlreadyTaken
+    /// Another taster in the event already has the email address (only checked when adding)
+    | EmailAlreadyUsed
+
 module Tasters =
     [<Literal>]
     let MaxNameLength = 40
@@ -190,6 +199,79 @@ module Tasters =
         else
             tasters
             |> List.tryFind (fun t -> t.Email |> Option.exists (sameText email))
+
+    /// validateDetails rules plus uniqueness against `others`: the name always, the email only if `checkEmail`.
+    /// Every error is collected, in field order (name, email, birth year).
+    let private validateAdmin
+        (currentYear: int)
+        (others: Taster list)
+        (checkEmail: bool)
+        (name: string)
+        (email: string)
+        (birthYear: string)
+        : Result<Taster, TasterAdminError list> =
+        let name =
+            validateName name
+            |> Result.mapError Field
+            |> Result.bind (fun name ->
+                if nameTaken others name then
+                    Error NameAlreadyTaken
+                else
+                    Ok name)
+
+        let email =
+            optional validateEmail email
+            |> Result.mapError Field
+            |> Result.bind (fun email ->
+                match email with
+                | Some address when checkEmail && (findByEmail others address).IsSome -> Error EmailAlreadyUsed
+                | _ -> Ok email)
+
+        let birthYear =
+            optional (validateBirthYear currentYear) birthYear
+            |> Result.mapError Field
+
+        let errorOf =
+            function
+            | Error e -> [ e ]
+            | Ok _ -> []
+
+        match name, email, birthYear with
+        | Ok name, Ok email, Ok birthYear ->
+            Ok {
+                Name = name
+                Email = email
+                BirthYear = birthYear
+                Token = None
+            }
+        | _ -> Error(errorOf name @ errorOf email @ errorOf birthYear)
+
+    /// Admin edit of the taster `originalName`: validateDetails rules, and the name must not belong to another
+    /// taster (renaming to one's own name in another case is allowed). The email is not checked for uniqueness.
+    let validateAdminEdit
+        (currentYear: int)
+        (tasters: Taster list)
+        (originalName: string)
+        (name: string)
+        (email: string)
+        (birthYear: string)
+        : Result<Taster, TasterAdminError list> =
+        let others =
+            tasters
+            |> List.filter (fun t -> t.Name <> originalName)
+
+        validateAdmin currentYear others false name email birthYear
+
+    /// Admin add: validateDetails rules (email and birth year optional), and neither the name nor the email may
+    /// belong to a taster in the event. The result has no token yet.
+    let validateAdminAdd
+        (currentYear: int)
+        (tasters: Taster list)
+        (name: string)
+        (email: string)
+        (birthYear: string)
+        : Result<Taster, TasterAdminError list> =
+        validateAdmin currentYear tasters true name email birthYear
 
     /// The taster as a new signup: same details with a fresh token.
     let withNewToken (newToken: unit -> string) (taster: Taster) : Taster = {

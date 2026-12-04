@@ -269,15 +269,6 @@ let oldManBeers (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         |> htmlView
         <| ctx
 
-let tastersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
-    fun ctx ->
-        let language = getLanguage ctx
-        let tasters = dc.FetchTasters beerTasteGuid
-
-        TastersView.view beerTasteGuid language (eventPageContext dc beerTasteGuid ctx) tasters
-        |> htmlView
-        <| ctx
-
 let scoresView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
     fun ctx ->
         let language = getLanguage ctx
@@ -633,12 +624,8 @@ let private noticeText (t: Translations) (code: string) : string option =
     | "noverifiedemail" -> Some t.NoVerifiedEmail
     | "tasterupdated" -> Some t.TasterUpdated
     | "tasterremoved" -> Some t.TasterRemoved
-    | "nametaken" -> Some t.NameTaken
-    | "namemissing" -> Some t.NameRequired
-    | "nametoolong" -> Some(t.NameTooLong Tasters.MaxNameLength)
-    | "invalidname" -> Some t.NameInvalidCharacters
+    | "tasteradded" -> Some t.TasterAdded
     | "invalidemail" -> Some t.EmailInvalid
-    | "invalidyear" -> Some t.BirthYearInvalid
     | "tasterlocked" -> Some t.TastersLockedWhenPresented
     | "removelocked" -> Some t.RemoveOnlyInSetup
     // Event details (Home page)
@@ -745,6 +732,64 @@ let beersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         | Some beerTaste ->
             let beers = dc.FetchBeers beerTasteGuid
             renderBeers ctx beers beerTaste (noticeFromQuery t ctx) (beerRowMode ctx beerTaste beers)
+        | None -> notFound t.EventNotFound ctx
+
+/// Renders the Tasters page; with edit controls for admins of the event (then `no-store`, as the forms carry an
+/// anti-forgery token and the edit row the full email). `mode` puts one row in edit, add or confirm-remove mode
+/// (ignored for visitors).
+let private renderTasters
+    (ctx: HttpContext)
+    (tasters: Taster list)
+    (beerTaste: BeerTaste)
+    (notice: string option)
+    (mode: TastersView.TasterRowMode)
+    : Task =
+    let forms = adminForms ctx beerTaste notice
+
+    if forms.IsSome then
+        ctx.Response.Headers.CacheControl <- "no-store"
+
+    ctx.WriteHtmlView(
+        TastersView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) tasters forms mode
+    )
+
+/// The row mode the query string asks for: `?edit={name}`, `?remove={name}` or `?add=1`, in that order. `Viewing`
+/// unless the viewer is admin for the event, the state allows the action and a taster with exactly that name exists.
+let private tasterRowMode (ctx: HttpContext) (beerTaste: BeerTaste) (tasters: Taster list) : TastersView.TasterRowMode =
+    let query (name: string) =
+        match ctx.Request.Query[name].ToString() with
+        | "" -> None
+        | value -> Some value
+
+    let findTaster (name: string) =
+        tasters |> List.tryFind (fun t -> t.Name = name)
+
+    let state = beerTaste.ScoringState
+
+    if (adminRole ctx (Some beerTaste)).IsNone then
+        TastersView.Viewing
+    else
+        match query "edit", query "remove", query "add" with
+        | Some edit, _, _ ->
+            match findTaster edit with
+            | Some taster when TasterEdits.canEdit state ->
+                TastersView.Editing(taster.Name, TastersView.tasterToInput taster, [])
+            | _ -> TastersView.Viewing
+        | None, Some remove, _ ->
+            match findTaster remove with
+            | Some taster when TasterEdits.canAddOrRemove state -> TastersView.ConfirmingRemove taster.Name
+            | _ -> TastersView.Viewing
+        | None, None, Some "1" when TasterEdits.canAddOrRemove state -> TastersView.Adding(TastersView.emptyInput, [])
+        | _ -> TastersView.Viewing
+
+let tastersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
+    fun ctx ->
+        let t = getTranslations (getLanguage ctx)
+
+        match dc.FetchBeerTaste beerTasteGuid with
+        | Some beerTaste ->
+            let tasters = dc.FetchTasters beerTasteGuid
+            renderTasters ctx tasters beerTaste (noticeFromQuery t ctx) (tasterRowMode ctx beerTaste tasters)
         | None -> notFound t.EventNotFound ctx
 
 let beerTasteView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
@@ -1115,78 +1160,124 @@ let adminSignupQr (storage: BeerTasteTableStorage) (beerTasteGuid: string) : End
             AdminView.signupQrView language (pageContext ctx (Some beerTaste)) beerTaste url (QrCode.svg url)
         ))
 
-/// Notice code for the first invalid field of an admin taster edit.
-let private fieldErrorCode (error: TasterFieldError) : string =
-    match error with
-    | NameMissing -> "namemissing"
-    | NameTooLong -> "nametoolong"
-    | NameInvalidCharacters -> "invalidname"
-    | EmailMissing
-    | EmailInvalid -> "invalidemail"
-    | BirthYearMissing
-    | BirthYearInvalid -> "invalidyear"
+let private tasterInput (form: IFormCollection) : TastersView.TasterInput = {
+    Name = formValue form "name"
+    Email = formValue form "email"
+    BirthYear = formValue form "birthYear"
+}
+
+let private tastersNotice (beerTasteGuid: string) (code: string) (ctx: HttpContext) : Task =
+    seeOther $"/{beerTasteGuid}/tasters?notice={code}" ctx
+
+/// Redirects to the Tasters page with a notice, scrolled to the taster's row (its position in the fresh list).
+let private tastersNoticeAt (storage: BeerTasteTableStorage) (beerTasteGuid: string) code name (ctx: HttpContext) =
+    let fragment =
+        Tasters.fetchTasters storage beerTasteGuid
+        |> List.tryFindIndex (fun t -> t.Name = name)
+        |> Option.map (fun index -> "#" + TastersView.rowId index)
+        |> Option.defaultValue ""
+
+    seeOther $"/{beerTasteGuid}/tasters?notice={code}{fragment}" ctx
+
+/// Renders the Tasters page with status 422 and the row still in edit (or add) mode with the entered values.
+let private renderTastersInvalid
+    (ctx: HttpContext)
+    (tasters: Taster list)
+    (beerTaste: BeerTaste)
+    (mode: TastersView.TasterRowMode)
+    : Task =
+    ctx.SetStatusCode StatusCodes.Status422UnprocessableEntity
+    renderTasters ctx tasters beerTaste None mode
 
 /// Edits a taster's name, email and birth year (Setup, Scoring, Closed). A rename keeps token and scores.
 /// Form: originalName, name, email, birthYear.
 let postAdminTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
     adminPost storage beerTasteGuid (fun beerTaste form ctx ->
         task {
-            let withNotice code =
-                seeOther $"/{beerTasteGuid}/admin?notice={code}#taster-links" ctx
+            let withNotice code = tastersNotice beerTasteGuid code ctx
 
             if not (TasterEdits.canEdit beerTaste.ScoringState) then
                 return! withNotice "tasterlocked"
             else
                 let originalName = formValue form "originalName"
+                let input = tasterInput form
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
 
-                match
-                    Tasters.validateDetails
-                        DateTime.UtcNow.Year
-                        (formValue form "name")
-                        (formValue form "email")
-                        (formValue form "birthYear")
-                with
-                | Error errors -> return! withNotice (fieldErrorCode errors.Head)
-                | Ok updated ->
-                    let tasters = Tasters.fetchTasters storage beerTasteGuid
+                let invalid errors =
+                    renderTastersInvalid ctx tasters beerTaste (TastersView.Editing(originalName, input, errors))
 
-                    let others =
+                if
+                    not (
                         tasters
-                        |> List.filter (fun t -> t.Name <> originalName)
-
-                    if others.Length = tasters.Length then
-                        return! withNotice "unknown"
-                    elif Tasters.nameTaken others updated.Name then
-                        return! withNotice "nametaken"
-                    else
+                        |> List.exists (fun t -> t.Name = originalName)
+                    )
+                then
+                    return! withNotice "unknown"
+                else
+                    match
+                        Tasters.validateAdminEdit
+                            DateTime.UtcNow.Year
+                            tasters
+                            originalName
+                            input.Name
+                            input.Email
+                            input.BirthYear
+                    with
+                    | Error errors -> return! invalid errors
+                    | Ok updated ->
                         let! result = TasterUpdates.updateTaster storage beerTasteGuid originalName updated
                         dc.Invalidate beerTasteGuid
 
                         match result with
-                        | Ok _ -> return! withNotice "tasterupdated"
-                        | Error NameTaken -> return! withNotice "nametaken"
+                        | Ok saved -> return! tastersNoticeAt storage beerTasteGuid "tasterupdated" saved.Name ctx
+                        | Error NameTaken -> return! invalid [ NameAlreadyTaken ]
                         | Error TasterNotFound -> return! withNotice "unknown"
         })
 
-/// Removes a taster after a confirmation step. Only in Setup. Form: taster = name, confirm = yes.
+/// Adds a taster with a new scoring token, without sending an email. Only in Setup. Email and birth year are
+/// optional, but the email must not belong to another taster. Form: name, email, birthYear.
+let postAdminAddTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            if not (TasterEdits.canAddOrRemove beerTaste.ScoringState) then
+                return! tastersNotice beerTasteGuid "removelocked" ctx
+            else
+                let input = tasterInput form
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
+
+                let invalid errors =
+                    renderTastersInvalid ctx tasters beerTaste (TastersView.Adding(input, errors))
+
+                match Tasters.validateAdminAdd DateTime.UtcNow.Year tasters input.Name input.Email input.BirthYear with
+                | Error errors -> return! invalid errors
+                | Ok taster ->
+                    let! result = Tasters.addTaster storage beerTasteGuid taster
+                    dc.Invalidate beerTasteGuid
+
+                    match result with
+                    | Ok added -> return! tastersNoticeAt storage beerTasteGuid "tasteradded" added.Name ctx
+                    | Error _ -> return! invalid [ NameAlreadyTaken ]
+        })
+
+/// Removes a taster after a confirmation step in the taster's row. Only in Setup. Form: taster = name, confirm = yes.
 let postAdminRemoveTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
     adminPost storage beerTasteGuid (fun beerTaste form ctx ->
         task {
-            let withNotice code =
-                seeOther $"/{beerTasteGuid}/admin?notice={code}#taster-links" ctx
+            let withNotice code = tastersNotice beerTasteGuid code ctx
 
             if not (TasterEdits.canAddOrRemove beerTaste.ScoringState) then
                 return! withNotice "removelocked"
             else
                 let tasterName = formValue form "taster"
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
 
                 match
-                    Tasters.fetchTasters storage beerTasteGuid
+                    tasters
                     |> List.tryFind (fun t -> t.Name = tasterName)
                 with
                 | None -> return! withNotice "unknown"
                 | Some taster when formValue form "confirm" <> "yes" ->
-                    return! renderAdmin ctx storage beerTaste None (Some(AdminView.RemoveTaster taster.Name))
+                    return! renderTasters ctx tasters beerTaste None (TastersView.ConfirmingRemove taster.Name)
                 | Some taster ->
                     do! Tasters.removeTaster storage beerTasteGuid taster
                     dc.Invalidate beerTasteGuid
@@ -1552,6 +1643,7 @@ let endpoints (dc: DataCache) storage =
             routef "/{%s}/admin/send-test" (postAdminSendTest storage)
             routef "/{%s}/admin/taster" (postAdminTaster dc storage)
             routef "/{%s}/admin/remove-taster" (postAdminRemoveTaster dc storage)
+            routef "/{%s}/admin/add-taster" (postAdminAddTaster dc storage)
             routef "/{%s}/admin/event" (postAdminEvent dc storage)
             routef "/{%s}/admin/beer" (postAdminBeer dc storage)
             routef "/{%s}/admin/add-beer" (postAdminAddBeer dc storage)

@@ -285,7 +285,7 @@ let view
         | None -> Fragment()
 
         div (class' = "table-scroll") {
-            table (class' = "beer-table") {
+            table (class' = "edit-table") {
                 thead () {
                     tr () {
                         th () { raw t.Id }

@@ -211,6 +211,13 @@ type Translations = {
     TasterRemoved: string
     TastersLockedWhenPresented: string
     RemoveOnlyInSetup: string
+    // Taster editing on the Tasters page (admins of the event)
+    EditTastersLink: string
+    AddTaster: string
+    /// The first cell of the add row
+    NewTaster: string
+    TasterAdded: string
+    EmailAlreadyUsed: string
     // Event details on the Home page (admins of the event)
     EditEvent: string
     EventAdminLabel: string
@@ -487,7 +494,12 @@ let englishTranslations: Translations = {
     TasterUpdated = "The taster was updated."
     TasterRemoved = "The taster was removed."
     TastersLockedWhenPresented = "The results have been presented. Take the event back to closed to edit tasters."
-    RemoveOnlyInSetup = "Tasters can only be removed before scoring opens."
+    RemoveOnlyInSetup = "Tasters can only be added or removed before scoring opens."
+    EditTastersLink = "Edit tasters"
+    AddTaster = "Add taster"
+    NewTaster = "New"
+    TasterAdded = "The taster was added."
+    EmailAlreadyUsed = "Another taster in this tasting already has that email address."
     EditEvent = "Edit event"
     EventAdminLabel = "Event admin"
     EventAdminHelp =
@@ -760,7 +772,12 @@ let norwegianTranslations: Translations = {
     TasterRemoved = "Smakeren er fjernet."
     TastersLockedWhenPresented =
         "Resultatene er presentert. Sett arrangementet tilbake til avsluttet for å redigere smakere."
-    RemoveOnlyInSetup = "Smakere kan bare fjernes før poenggivingen åpnes."
+    RemoveOnlyInSetup = "Smakere kan bare legges til eller fjernes før poenggivingen åpnes."
+    EditTastersLink = "Rediger smakere"
+    AddTaster = "Legg til smaker"
+    NewTaster = "Ny"
+    TasterAdded = "Smakeren er lagt til."
+    EmailAlreadyUsed = "En annen smaker i denne smakingen har allerede den e-postadressen."
     EditEvent = "Rediger arrangementet"
     EventAdminLabel = "Arrangementsadmin"
     EventAdminHelp =

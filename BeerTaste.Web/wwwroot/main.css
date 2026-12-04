@@ -213,23 +213,24 @@ tr:nth-child(even) {
     margin-top: 0;
 }
 
-.beer-table td.actions,
-.beer-table th.actions {
+.edit-table td.actions,
+.edit-table th.actions {
     white-space: nowrap;
     width: 1%;
     text-align: right;
 }
 
-.beer-table tr.editing,
-.beer-table tr.editing:hover {
+.edit-table tr.editing,
+.edit-table tr.editing:hover {
     background-color: #fff8e1;
 }
 
-.beer-table tr.editing td {
+.edit-table tr.editing td {
     padding: 6px 4px;
 }
 
-.beer-table td input[type="text"] {
+.edit-table td input[type="text"],
+.edit-table td input[type="email"] {
     width: 100%;
     min-width: 6em;
     box-sizing: border-box;
@@ -239,29 +240,29 @@ tr:nth-child(even) {
     border-radius: 3px;
 }
 
-.beer-table td input.number {
+.edit-table td input.number {
     min-width: 4.5em;
     text-align: right;
 }
 
-.beer-table td input[aria-invalid="true"] {
+.edit-table td input[aria-invalid="true"] {
     border: 2px solid #b00020;
     background-color: #fdecee;
 }
 
-.beer-table tr.error-row td,
-.beer-table tr.confirm-row td {
+.edit-table tr.error-row td,
+.edit-table tr.confirm-row td {
     background-color: #fdecee;
     color: #b00020;
     font-weight: bold;
 }
 
-.beer-table tr.error-row ul {
+.edit-table tr.error-row ul {
     margin: 0;
     padding-left: 1.2em;
 }
 
-.beer-table td.actions form {
+.edit-table td.actions form {
     display: inline;
 }
 

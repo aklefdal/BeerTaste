@@ -325,6 +325,104 @@ module LookupTests =
         Assert.Equal(None, Tasters.findByEmail tasters "per@example.com")
         Assert.Equal(None, Tasters.findByEmail tasters "")
 
+module AdminValidationTests =
+    let year = 2026
+
+    let tasters = [
+        {
+            makeTaster "Ola" None with
+                Email = Some "Ola@Example.com"
+        }
+        {
+            makeTaster "Kari" (Some 1985) with
+                Email = Some "kari@example.com"
+        }
+    ]
+
+    [<Fact>]
+    let ``valid edit gives the trimmed details`` () =
+        Assert.Equal(
+            Ok {
+                makeTaster "Kari N." (Some 1986) with
+                    Email = Some "kari@example.no"
+            },
+            Tasters.validateAdminEdit year tasters "Kari" " Kari N. " "kari@example.no" "1986"
+        )
+
+    [<Fact>]
+    let ``edit refuses a name taken by another taster, case-insensitively`` () =
+        Assert.Equal(Error [ NameAlreadyTaken ], Tasters.validateAdminEdit year tasters "Kari" " ola " "" "")
+
+    [<Fact>]
+    let ``edit allows renaming to one's own name in another case`` () =
+        Assert.Equal(Ok(makeTaster "KARI" None), Tasters.validateAdminEdit year tasters "Kari" "KARI" "" "")
+
+    [<Fact>]
+    let ``edit allows empty email and birth year`` () =
+        Assert.Equal(Ok(makeTaster "Kari" None), Tasters.validateAdminEdit year tasters "Kari" "Kari" " " "")
+
+    [<Fact>]
+    let ``edit does not check email uniqueness`` () =
+        Assert.Equal(
+            Ok {
+                makeTaster "Kari" None with
+                    Email = Some "ola@example.com"
+            },
+            Tasters.validateAdminEdit year tasters "Kari" "Kari" "ola@example.com" ""
+        )
+
+    [<Fact>]
+    let ``edit rejects invalid email and birth year`` () =
+        Assert.Equal(
+            Error [
+                Field EmailInvalid
+                Field BirthYearInvalid
+            ],
+            Tasters.validateAdminEdit year tasters "Kari" "Kari" "kari@" "3025"
+        )
+
+    [<Fact>]
+    let ``edit collects a taken name together with field errors`` () =
+        Assert.Equal(
+            Error [
+                NameAlreadyTaken
+                Field BirthYearInvalid
+            ],
+            Tasters.validateAdminEdit year tasters "Kari" "Ola" "" "abc"
+        )
+
+    [<Fact>]
+    let ``valid add without email and birth year`` () =
+        Assert.Equal(Ok(makeTaster "Per" None), Tasters.validateAdminAdd year tasters "Per" "" "")
+
+    [<Fact>]
+    let ``valid add with email and birth year`` () =
+        Assert.Equal(
+            Ok {
+                makeTaster "Per" (Some 1970) with
+                    Email = Some "per@example.com"
+            },
+            Tasters.validateAdminAdd year tasters "Per" "per@example.com" "1970"
+        )
+
+    [<Fact>]
+    let ``add refuses a taken name`` () =
+        Assert.Equal(Error [ NameAlreadyTaken ], Tasters.validateAdminAdd year tasters "KARI" "" "")
+
+    [<Fact>]
+    let ``add refuses an email used by another taster, case-insensitively and trimmed`` () =
+        Assert.Equal(Error [ EmailAlreadyUsed ], Tasters.validateAdminAdd year tasters "Per" " OLA@example.com " "")
+
+    [<Fact>]
+    let ``add collects several errors`` () =
+        Assert.Equal(
+            Error [
+                Field NameMissing
+                Field EmailInvalid
+            ],
+            Tasters.validateAdminAdd year tasters "" "not-an-email" ""
+        )
+
 module SingleTasterTests =
     [<Fact>]
     let ``new taster entity has a token, email and birth year`` () =
