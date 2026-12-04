@@ -22,6 +22,24 @@ type TasterRowMode =
     | Adding of input: TasterInput * errors: TasterAdminError list
     | ConfirmingRemove of name: string
 
+/// What the Tasters page needs to show the taster links to an admin of the event.
+type TasterLinks = {
+    /// Scheme and host used to build absolute scoring links, e.g. "https://beertaste.azurewebsites.net"
+    BaseUrl: string
+    /// True when SMTP is configured, so taster links can be sent by email
+    EmailEnabled: bool
+    /// Some (number of recipients, names without email) when the admin must confirm sending to all tasters
+    ConfirmSendAll: (int * string list) option
+}
+
+/// Taster links are only sent by email while they are useful: before and during scoring.
+let canSendLinks (state: ScoringState) =
+    match state with
+    | Setup
+    | Scoring -> true
+    | Closed
+    | Presented -> false
+
 /// The form values of a stored taster (the full email address).
 let tasterToInput (taster: Taster) : TasterInput = {
     Name = taster.Name
@@ -133,8 +151,52 @@ let private editUrl (guid: string) (taster: Taster) (index: int) =
 let private removeUrl (guid: string) (taster: Taster) (index: int) =
     $"/{guid}/tasters?remove={Uri.EscapeDataString taster.Name}#{rowId index}"
 
-/// A read-only taster row with the masked email; admins get the edit and delete icons the state allows.
-let private viewRow (t: Translations) (beerTaste: BeerTaste) (actions: bool) (index: int) (taster: Taster) =
+/// True when an email with the scoring link can be sent to this taster from the Tasters page.
+let private canEmailLink (links: TasterLinks) (state: ScoringState) (taster: Taster) =
+    links.EmailEnabled
+    && canSendLinks state
+    && taster.Token.IsSome
+    && (taster.Email
+        |> Option.exists (String.IsNullOrWhiteSpace >> not))
+
+/// The copy, QR code and email icons of a taster's scoring link (admins of the event only).
+let private linkIcons
+    (t: Translations)
+    (beerTaste: BeerTaste)
+    (forms: AdminForms)
+    (links: TasterLinks)
+    (taster: Taster)
+    : HtmlElement =
+    let guid = beerTaste.BeerTasteGuid
+
+    match taster.Token with
+    | None -> Fragment()
+    | Some token ->
+        Fragment() {
+            Icons.copyButton $"{links.BaseUrl}/score/{token}" (t.CopyLinkOf taster.Name) t.Copied
+
+            Icons.iconLink
+                $"/{guid}/admin/taster-qr?name={Uri.EscapeDataString taster.Name}"
+                (t.ShowQrCodeOf taster.Name)
+                Icons.qrCode
+
+            if canEmailLink links beerTaste.ScoringState taster then
+                form (method = "post", action = $"/{guid}/admin/send-links") {
+                    forms.Antiforgery()
+                    input (type' = "hidden", name = "taster", value = taster.Name)
+                    Icons.iconButton (t.SendLinkByEmailTo taster.Name) Icons.mail
+                }
+        }
+
+/// A read-only taster row with the masked email; admins get the link icons and the edit and delete icons the
+/// state allows.
+let private viewRow
+    (t: Translations)
+    (beerTaste: BeerTaste)
+    (admin: (AdminForms * TasterLinks) option)
+    (index: int)
+    (taster: Taster)
+    =
     let guid = beerTaste.BeerTasteGuid
     let state = beerTaste.ScoringState
 
@@ -155,8 +217,12 @@ let private viewRow (t: Translations) (beerTaste: BeerTaste) (actions: bool) (in
             )
         }
 
-        if actions then
+        match admin with
+        | None -> Fragment()
+        | Some(forms, links) ->
             td (class' = "actions") {
+                linkIcons t beerTaste forms links taster
+
                 if TasterEdits.canEdit state then
                     Icons.iconLink (editUrl guid taster index) $"{t.EditTaster} {taster.Name}" Icons.edit
 
@@ -247,43 +313,73 @@ let private confirmRemoveRow
         }
     }
 
-/// The Tasters page. Admins of the event (adminForms = Some) get the edit and delete icons and the "Add taster"
-/// link that the state allows, and `mode` puts one row in edit, add or confirm-remove mode. Visitors always get
-/// the read-only table, whatever the mode. Read-only rows show masked emails for everyone.
+/// The form that sends the scoring links to all tasters with an email address (`confirm` = the confirmed step).
+let private sendAllForm (guid: string) (forms: AdminForms) (confirm: bool) (label: string) : HtmlElement =
+    form (method = "post", action = $"/{guid}/admin/send-links") {
+        forms.Antiforgery()
+        // Empty taster name = all tasters
+        input (type' = "hidden", name = "taster", value = "")
+
+        if confirm then
+            input (type' = "hidden", name = "confirm", value = "yes")
+
+        button (type' = "submit") { label }
+    }
+
+/// The confirmation step of sending the links to all tasters.
+let private confirmSendAll (t: Translations) (guid: string) (forms: AdminForms) count (withoutEmail: string list) =
+    div(class' = "admin-confirm").attr("role", "alertdialog") {
+        p () { strong () { t.ConfirmSendLinks count } }
+
+        if not withoutEmail.IsEmpty then
+            p () { t.TastersWithoutEmail(String.concat ", " withoutEmail) }
+
+        sendAllForm guid forms true t.ConfirmSendLinksButton
+        raw " "
+        a (href = $"/{guid}/tasters#send-links") { t.Cancel }
+    }
+
+/// The Tasters page. Admins of the event (adminForms and links = Some) get the link icons (copy, QR code, email),
+/// the edit and delete icons and the "Add taster" link that the state allows, the "Send links to all" button and,
+/// when `links.ConfirmSendAll` is set, its confirmation step; `mode` puts one row in edit, add or confirm-remove
+/// mode. Visitors always get the read-only table, whatever the mode. Read-only rows show masked emails for everyone.
 let view
     (beerTaste: BeerTaste)
     (language: Language)
     (page: PageContext)
     (tasters: Taster list)
     (adminForms: AdminForms option)
+    (links: TasterLinks option)
     (mode: TasterRowMode)
     =
     let t = getTranslations language
+    let guid = beerTaste.BeerTasteGuid
     let state = beerTaste.ScoringState
+    let admin = Option.map2 (fun forms links -> forms, links) adminForms links
 
-    let actions =
-        adminForms.IsSome
-        && (TasterEdits.canEdit state
-            || TasterEdits.canAddOrRemove state)
-
-    let canAddOrRemove =
-        adminForms.IsSome
-        && TasterEdits.canAddOrRemove state
+    let canAddOrRemove = admin.IsSome && TasterEdits.canAddOrRemove state
 
     let mode =
-        match adminForms, mode with
+        match admin, mode with
         | Some _, Editing _ when TasterEdits.canEdit state -> mode
         | Some _, (Adding _ | ConfirmingRemove _) when canAddOrRemove -> mode
         | _ -> Viewing
 
-    layout t.Tasters beerTaste.BeerTasteGuid language page [
+    let sendingAllowed (links: TasterLinks) =
+        links.EmailEnabled && canSendLinks state
+
+    layout t.Tasters guid language page [
         h1 () { raw t.Tasters }
 
-        match adminForms with
-        | Some _ ->
+        match admin with
+        | Some(forms, links) ->
             Fragment() {
                 style () { raw adminFormStyles }
                 adminNotice adminForms
+
+                match links.ConfirmSendAll with
+                | Some(count, withoutEmail) when sendingAllowed links -> confirmSendAll t guid forms count withoutEmail
+                | _ -> Fragment()
             }
         | None -> Fragment()
 
@@ -295,34 +391,53 @@ let view
                         th () { raw t.Email }
                         th (class' = "value") { raw t.BirthYear }
 
-                        if actions then
+                        if admin.IsSome then
                             th (class' = "actions") { span (class' = "visually-hidden") { t.EditTaster } }
                     }
                 }
 
                 tbody () {
                     for index, taster in List.indexed tasters do
-                        match adminForms, mode with
-                        | Some forms, Editing(originalName, values, errors) when originalName = taster.Name ->
+                        match admin, mode with
+                        | Some(forms, _), Editing(originalName, values, errors) when originalName = taster.Name ->
                             editRow t beerTaste forms index originalName values errors
-                        | Some forms, ConfirmingRemove name when name = taster.Name ->
+                        | Some(forms, _), ConfirmingRemove name when name = taster.Name ->
                             confirmRemoveRow t beerTaste forms index taster
-                        | _ -> viewRow t beerTaste actions index taster
+                        | _ -> viewRow t beerTaste admin index taster
 
-                    match adminForms, mode with
-                    | Some forms, Adding(values, errors) -> addRow t beerTaste forms values errors
+                    match admin, mode with
+                    | Some(forms, _), Adding(values, errors) -> addRow t beerTaste forms values errors
                     | _ -> Fragment()
                 }
             }
         }
 
-        match adminForms, mode with
-        | Some _, Adding _ -> Fragment()
-        | Some _, _ when canAddOrRemove ->
-            a (href = $"/{beerTaste.BeerTasteGuid}/tasters?add=1#new-taster", class' = "add-row-link") {
-                Icons.add ()
-                span () { t.AddTaster }
+        match admin with
+        | None -> Fragment()
+        | Some(forms, links) ->
+            Fragment() {
+                div (id = "send-links", class' = "taster-links-actions") {
+                    match mode with
+                    | Adding _ -> Fragment()
+                    | _ when canAddOrRemove ->
+                        a (href = $"/{guid}/tasters?add=1#new-taster", class' = "add-row-link") {
+                            Icons.add ()
+                            span () { t.AddTaster }
+                        }
+                    | _ -> Fragment()
+
+                    if not links.EmailEnabled then
+                        p () { t.EmailNotConfigured }
+                    elif
+                        sendingAllowed links
+                        && links.ConfirmSendAll.IsNone
+                    then
+                        sendAllForm guid forms false t.SendLinksToAll
+                }
+
+                if not (TasterEdits.canEdit state) then
+                    p () { t.TastersLockedWhenPresented }
+
+                script (src = "/js/copy.js") { () }
             }
-        | Some _, _ when not (TasterEdits.canEdit state) -> p () { t.TastersLockedWhenPresented }
-        | _ -> Fragment()
     ]

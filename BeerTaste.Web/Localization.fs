@@ -129,16 +129,19 @@ type Translations = {
     Missing: string
     Save: string
     ScoreFor: string -> int -> string
-    TasterLinks: string
     CopyLink: string
     Copied: string
-    OpenAs: string -> string
-    ShowQrCode: string
-    NoLink: string
+    // Taster links on the Tasters page (admins of the event)
+    CopyLinkOf: string -> string
+    ShowQrCodeOf: string -> string
+    SendLinkByEmailTo: string -> string
+    /// taster name -> heading of the large QR code page
+    ScanToScore: string -> string
+    BackToTasters: string
+    TasterNotFound: string
+    TasterHasNoLink: string
     // Sending taster links by email
     SendLinksToAll: string
-    SendLinkByEmail: string
-    NoEmailAddress: string
     ConfirmSendLinks: int -> string
     ConfirmSendLinksButton: string
     TastersWithoutEmail: string -> string
@@ -387,15 +390,16 @@ let englishTranslations: Translations = {
     Missing = "Missing"
     Save = "Save"
     ScoreFor = fun taster beerId -> $"Score for {taster}, beer {beerId}"
-    TasterLinks = "Taster links"
     CopyLink = "Copy link"
     Copied = "Copied"
-    OpenAs = fun name -> $"Open as {name}"
-    ShowQrCode = "Show QR code"
-    NoLink = "No link (taster has no token)"
+    CopyLinkOf = fun name -> $"Copy link of {name}"
+    ShowQrCodeOf = fun name -> $"Show QR code of {name}"
+    SendLinkByEmailTo = fun name -> $"Email link to {name}"
+    ScanToScore = fun name -> $"{name}: scan to score"
+    BackToTasters = "Back to tasters"
+    TasterNotFound = "Taster not found."
+    TasterHasNoLink = "This taster has no scoring link."
     SendLinksToAll = "Send links by email to all tasters"
-    SendLinkByEmail = "Send by email"
-    NoEmailAddress = "No email address"
     ConfirmSendLinks = fun count -> $"Send the personal scoring link by email to {count} tasters?"
     ConfirmSendLinksButton = "Yes, send"
     TastersWithoutEmail = fun names -> $"No email address, will not get an email: {names}"
@@ -495,7 +499,7 @@ let englishTranslations: Translations = {
     TasterRemoved = "The taster was removed."
     TastersLockedWhenPresented = "The results have been presented. Take the event back to closed to edit tasters."
     RemoveOnlyInSetup = "Tasters can only be added or removed before scoring opens."
-    EditTastersLink = "Edit tasters"
+    EditTastersLink = "Tasters and links"
     AddTaster = "Add taster"
     NewTaster = "New"
     TasterAdded = "The taster was added."
@@ -664,15 +668,16 @@ let norwegianTranslations: Translations = {
     Missing = "Mangler"
     Save = "Lagre"
     ScoreFor = fun taster beerId -> $"Poeng for {taster}, øl {beerId}"
-    TasterLinks = "Lenker til smakerne"
     CopyLink = "Kopier lenke"
     Copied = "Kopiert"
-    OpenAs = fun name -> $"Åpne som {name}"
-    ShowQrCode = "Vis QR-kode"
-    NoLink = "Ingen lenke (smakeren mangler token)"
+    CopyLinkOf = fun name -> $"Kopier lenken til {name}"
+    ShowQrCodeOf = fun name -> $"Vis QR-koden til {name}"
+    SendLinkByEmailTo = fun name -> $"Send lenken på e-post til {name}"
+    ScanToScore = fun name -> $"{name}: skann for å gi poeng"
+    BackToTasters = "Tilbake til smakerne"
+    TasterNotFound = "Fant ikke smakeren."
+    TasterHasNoLink = "Denne smakeren har ingen lenke for poenggiving."
     SendLinksToAll = "Send lenker på e-post til alle smakerne"
-    SendLinkByEmail = "Send på e-post"
-    NoEmailAddress = "Mangler e-postadresse"
     ConfirmSendLinks = fun count -> $"Sende den personlige lenken for poenggiving på e-post til {count} smakere?"
     ConfirmSendLinksButton = "Ja, send"
     TastersWithoutEmail = fun names -> $"Mangler e-postadresse og får ikke e-post: {names}"
@@ -773,7 +778,7 @@ let norwegianTranslations: Translations = {
     TastersLockedWhenPresented =
         "Resultatene er presentert. Sett arrangementet tilbake til avsluttet for å redigere smakere."
     RemoveOnlyInSetup = "Smakere kan bare legges til eller fjernes før poenggivingen åpnes."
-    EditTastersLink = "Rediger smakere"
+    EditTastersLink = "Smakere og lenker"
     AddTaster = "Legg til smaker"
     NewTaster = "Ny"
     TasterAdded = "Smakeren er lagt til."

@@ -1,4 +1,4 @@
-/// Admin dashboard at /{beerTasteGuid}/admin: lifecycle controls, score matrix and taster links.
+/// Admin dashboard at /{beerTasteGuid}/admin: lifecycle controls, results email, score matrix and signup.
 module BeerTaste.Web.Templates.AdminView
 
 open Oxpecker.ViewEngine
@@ -10,8 +10,6 @@ open BeerTaste.Web.Localization
 type AdminConfirm =
     /// Finish scoring although this many scores are missing
     | FinishMissing of missing: int
-    /// Send scoring links to this many tasters; the names have no email address
-    | SendLinks of count: int * withoutEmail: string list
     /// Send the results email to this many tasters; the names have no email address
     | SendResults of count: int * withoutEmail: string list
 
@@ -20,13 +18,13 @@ type AdminModel = {
     Beers: Beer list
     Tasters: Taster list
     Scores: Score list
-    /// Scheme and host used to build absolute taster links, e.g. "https://beertaste.azurewebsites.net"
+    /// Scheme and host used to build the absolute signup link, e.g. "https://beertaste.azurewebsites.net"
     BaseUrl: string
     /// An already translated message to show at the top of the page
     Notice: string option
     /// Renders a QR code for a URL as inline SVG
     QrSvg: string -> string
-    /// True when SMTP is configured, so taster links can be sent by email
+    /// True when SMTP is configured, so the results can be sent by email
     EmailEnabled: bool
     /// Some when the admin must confirm an action before it is carried out
     Confirm: AdminConfirm option
@@ -55,14 +53,6 @@ let formatTime (time: System.DateTimeOffset) : string =
             time
 
     local.ToString("yyyy-MM-dd HH:mm")
-
-/// Taster links are only sent by email while they are useful: before and during scoring.
-let canSendLinks (state: ScoringState) =
-    match state with
-    | Setup
-    | Scoring -> true
-    | Closed
-    | Presented -> false
 
 let private styles =
     """
@@ -227,24 +217,6 @@ let private matrix (t: Translations) (antiforgery: unit -> HtmlElement) (model: 
         }
     }
 
-let private sendLinksForm
-    (guid: string)
-    (antiforgery: unit -> HtmlElement)
-    (tasterName: string)
-    (confirm: bool)
-    (label: string)
-    =
-    form (method = "post", action = $"/{guid}/admin/send-links", class' = "send-links") {
-        antiforgery ()
-        // Empty taster name = all tasters
-        input (type' = "hidden", name = "taster", value = tasterName)
-
-        if confirm then
-            input (type' = "hidden", name = "confirm", value = "yes")
-
-        button (type' = "submit") { label }
-    }
-
 /// Signup QR code and link, shown only while guests can sign up (Setup).
 let private signup (t: Translations) (model: AdminModel) : HtmlElement =
     let guid = model.BeerTaste.BeerTasteGuid
@@ -271,79 +243,6 @@ let private signup (t: Translations) (model: AdminModel) : HtmlElement =
 
             div (class' = "qr") { raw (model.QrSvg url) }
         }
-
-let private tasterLinks (t: Translations) (antiforgery: unit -> HtmlElement) (model: AdminModel) : HtmlElement =
-    let guid = model.BeerTaste.BeerTasteGuid
-
-    let sendingAllowed =
-        model.EmailEnabled
-        && canSendLinks model.BeerTaste.ScoringState
-
-    section (id = "taster-links") {
-        h2 () { t.TasterLinks }
-
-        if not model.EmailEnabled then
-            p () { t.EmailNotConfigured }
-        elif sendingAllowed then
-            match model.Confirm with
-            | Some(SendLinks(count, withoutEmail)) ->
-                div(class' = "admin-confirm").attr("role", "alertdialog") {
-                    p () { strong () { t.ConfirmSendLinks count } }
-
-                    if not withoutEmail.IsEmpty then
-                        p () { t.TastersWithoutEmail(String.concat ", " withoutEmail) }
-
-                    sendLinksForm guid antiforgery "" true t.ConfirmSendLinksButton
-                    raw " "
-                    a (href = $"/{guid}/admin#taster-links") { t.Cancel }
-                }
-            | _ -> div (class' = "admin-actions") { sendLinksForm guid antiforgery "" false t.SendLinksToAll }
-
-        table () {
-            tbody () {
-                for taster in model.Tasters do
-                    tr () {
-                        th () { taster.Name }
-
-                        match taster.Token with
-                        | None -> td () { t.NoLink }
-                        | Some token ->
-                            let url = $"{model.BaseUrl}/score/{token}"
-
-                            td () {
-                                input(type' = "text", value = url, class' = "taster-link")
-                                    .attr("readonly", "readonly")
-                                    .attr("aria-label", $"{taster.Name}: {url}")
-
-                                raw " "
-
-                                button(type' = "button").attr("data-copy", url).attr("data-copied-text", t.Copied) {
-                                    t.CopyLink
-                                }
-
-                                raw " "
-
-                                a(href = $"/score/{token}", target = "_blank").attr("rel", "noreferrer noopener") {
-                                    t.OpenAs taster.Name
-                                }
-
-                                raw " "
-
-                                if sendingAllowed then
-                                    match taster.Email with
-                                    | Some email when not (System.String.IsNullOrWhiteSpace email) ->
-                                        sendLinksForm guid antiforgery taster.Name false t.SendLinkByEmail
-                                    | _ -> span () { t.NoEmailAddress }
-
-                                details () {
-                                    summary () { t.ShowQrCode }
-                                    div (class' = "qr") { raw (model.QrSvg url) }
-                                }
-                            }
-                    }
-            }
-        }
-    }
 
 let private adminPostForm
     (guid: string)
@@ -431,7 +330,7 @@ let view (language: Language) (page: PageContext) (antiforgery: unit -> HtmlElem
         resultsEmail t antiforgery model
         matrix t antiforgery model
         signup t model
-        tasterLinks t antiforgery model
+        script (src = "/js/copy.js") { () }
         script (src = "/js/admin.js") { () }
     ]
 
@@ -453,6 +352,34 @@ let signupQrView (language: Language) (page: PageContext) (beerTaste: BeerTaste)
             h1 () { $"{beerTaste.ShortName}: {t.ScanToJoin}" }
             div () { raw qrSvg }
             p (class' = "url") { url }
+        }
+    ]
+
+/// Large QR code of a taster's scoring link, for a taster to scan from the admin's screen (admin only). The link
+/// itself is not shown as text.
+let tasterQrView
+    (language: Language)
+    (page: PageContext)
+    (beerTaste: BeerTaste)
+    (tasterName: string)
+    (index: int)
+    (qrSvg: string)
+    =
+    let t = getTranslations language
+
+    layout $"{tasterName} – {beerTaste.ShortName}" beerTaste.BeerTasteGuid language page [
+        style () {
+            raw
+                """
+.taster-qr { text-align: center; }
+.taster-qr svg { width: min(75vh, 90vw); height: min(75vh, 90vw); background: #fff; }
+"""
+        }
+
+        div (class' = "taster-qr") {
+            h1 () { t.ScanToScore tasterName }
+            div () { raw qrSvg }
+            p () { a (href = $"/{beerTaste.BeerTasteGuid}/tasters#taster-{index}") { t.BackToTasters } }
         }
     ]
 

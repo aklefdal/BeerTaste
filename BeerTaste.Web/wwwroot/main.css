@@ -300,6 +300,52 @@ tr:nth-child(even) {
     background-color: #fdecee;
 }
 
+/* Controls that only work with JavaScript (copy.js adds the "js" class to <html>) */
+html:not(.js) .js-only {
+    display: none;
+}
+
+/* Copy icon buttons: the check mark replaces the copy icon while class "copied" is set */
+.icon-button .copy-icon,
+.icon-button .copied-icon {
+    display: inline-flex;
+}
+
+.icon-button .copied-icon,
+.icon-button.copied .copy-icon {
+    display: none;
+}
+
+.icon-button.copied .copied-icon {
+    display: inline-flex;
+}
+
+.taster-links-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.taster-links-actions .add-row-link {
+    margin-top: 0;
+}
+
+.taster-links-actions p {
+    margin: 0;
+}
+
+.taster-links-actions form {
+    display: inline;
+}
+
+.taster-links-actions button {
+    font-size: 1em;
+    padding: 8px 14px;
+    cursor: pointer;
+}
+
 .add-row-link {
     display: inline-flex;
     align-items: center;

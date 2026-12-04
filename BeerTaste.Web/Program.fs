@@ -1,4 +1,4 @@
-﻿open System
+open System
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
@@ -734,23 +734,33 @@ let beersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
             renderBeers ctx beers beerTaste (noticeFromQuery t ctx) (beerRowMode ctx beerTaste beers)
         | None -> notFound t.EventNotFound ctx
 
-/// Renders the Tasters page; with edit controls for admins of the event (then `no-store`, as the forms carry an
-/// anti-forgery token and the edit row the full email). `mode` puts one row in edit, add or confirm-remove mode
-/// (ignored for visitors).
+/// Renders the Tasters page; with edit controls and taster links for admins of the event (then `no-store`, as the
+/// forms carry an anti-forgery token, the edit row the full email and the link icons the secret scoring links).
+/// `mode` puts one row in edit, add or confirm-remove mode (ignored for visitors); `confirmSendAll` = Some (count,
+/// names without email) asks the admin to confirm sending the links to all tasters.
 let private renderTasters
     (ctx: HttpContext)
     (tasters: Taster list)
     (beerTaste: BeerTaste)
     (notice: string option)
+    (confirmSendAll: (int * string list) option)
     (mode: TastersView.TasterRowMode)
     : Task =
     let forms = adminForms ctx beerTaste notice
+
+    let links: TastersView.TasterLinks option =
+        forms
+        |> Option.map (fun _ -> {
+            BaseUrl = baseUrl ctx
+            EmailEnabled = ctx.RequestServices.GetRequiredService<WebEmail>().Config.IsSome
+            ConfirmSendAll = confirmSendAll
+        })
 
     if forms.IsSome then
         ctx.Response.Headers.CacheControl <- "no-store"
 
     ctx.WriteHtmlView(
-        TastersView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) tasters forms mode
+        TastersView.view beerTaste (getLanguage ctx) (pageContext ctx (Some beerTaste)) tasters forms links mode
     )
 
 /// The row mode the query string asks for: `?edit={name}`, `?remove={name}` or `?add=1`, in that order. `Viewing`
@@ -789,7 +799,7 @@ let tastersView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
         match dc.FetchBeerTaste beerTasteGuid with
         | Some beerTaste ->
             let tasters = dc.FetchTasters beerTasteGuid
-            renderTasters ctx tasters beerTaste (noticeFromQuery t ctx) (tasterRowMode ctx beerTaste tasters)
+            renderTasters ctx tasters beerTaste (noticeFromQuery t ctx) None (tasterRowMode ctx beerTaste tasters)
         | None -> notFound t.EventNotFound ctx
 
 let beerTasteView (dc: DataCache) (beerTasteGuid: string) : EndpointHandler =
@@ -1011,64 +1021,6 @@ let private namesWithoutEmail (selected: Taster list) (recipientNames: string li
     |> List.map _.Name
     |> List.filter (names.Contains >> not)
 
-/// Sends tasters their personal scoring link by email. Form: taster = name (one taster, sent at once) or
-/// empty (all tasters with an email address, after a confirmation step). Only in Setup and Scoring.
-let postAdminSendLinks (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
-    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
-        task {
-            let t = getTranslations (getLanguage ctx)
-            let adminUrl = $"/{beerTasteGuid}/admin"
-
-            let withNotice code =
-                seeOther $"{adminUrl}?notice={code}#taster-links" ctx
-
-            match ctx.RequestServices.GetRequiredService<WebEmail>().Config with
-            | None -> return! withNotice "emailnotconfigured"
-            | Some _ when not (AdminView.canSendLinks beerTaste.ScoringState) -> return! withNotice "linksclosed"
-            | Some emailConfig ->
-                let tasterName = formValue form "taster"
-                let sendToAll = String.IsNullOrEmpty tasterName
-                let tasters = Tasters.fetchTasters storage beerTasteGuid
-
-                let selected =
-                    if sendToAll then
-                        tasters
-                    else
-                        tasters
-                        |> List.filter (fun t -> t.Name = tasterName)
-
-                let recipients = Email.scoringLinkRecipients selected
-
-                let withoutEmail = namesWithoutEmail selected (recipients |> List.map (fun (t, _, _) -> t.Name))
-
-                if selected.IsEmpty then
-                    return! withNotice "unknown"
-                elif recipients.IsEmpty then
-                    return! withNotice "noemail"
-                elif sendToAll && formValue form "confirm" <> "yes" then
-                    return!
-                        renderAdmin
-                            ctx
-                            storage
-                            beerTaste
-                            None
-                            (Some(AdminView.SendLinks(recipients.Length, withoutEmail)))
-                else
-                    let messages =
-                        recipients
-                        |> List.map (fun (taster, email, token) -> {
-                            To = email
-                            ToName = taster.Name
-                            Subject = t.ScoringLinkEmailSubject beerTaste.ShortName
-                            Body =
-                                t.ScoringLinkEmailBody taster.Name beerTaste.ShortName $"{baseUrl ctx}/score/{token}"
-                        })
-
-                    let! sent, failed = sendAndReport ctx emailConfig "taster links" messages
-                    let failedParam = Uri.EscapeDataString(String.concat "," failed)
-                    return! seeOther $"{adminUrl}?notice=linkssent&sent={sent}&failed={failedParam}#taster-links" ctx
-        })
-
 /// Sends the results email to every taster with an email address, after a confirmation step. Only in Presented.
 /// Records when it was sent and to how many when at least one email was sent.
 let postAdminSendResults (dc: DataCache) (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
@@ -1160,6 +1112,36 @@ let adminSignupQr (storage: BeerTasteTableStorage) (beerTasteGuid: string) : End
             AdminView.signupQrView language (pageContext ctx (Some beerTaste)) beerTaste url (QrCode.svg url)
         ))
 
+/// Large QR code of one taster's scoring link (`?name=` = the exact taster name), for a taster who lost their link.
+/// Admin only; read from storage. `requireAdmin` sets `no-store` and `no-referrer`, as the page holds a secret.
+let adminTasterQr (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    requireAdmin storage beerTasteGuid (fun _ _ beerTaste ctx ->
+        let language = getLanguage ctx
+        let t = getTranslations language
+        let name = ctx.Request.Query["name"].ToString()
+
+        let found =
+            Tasters.fetchTasters storage beerTasteGuid
+            |> List.indexed
+            |> List.tryFind (fun (_, taster) -> taster.Name = name)
+
+        match found with
+        | None -> adminMessage ctx beerTasteGuid (Some beerTaste) StatusCodes.Status404NotFound t.TasterNotFound
+        | Some(_, { Token = None }) ->
+            adminMessage ctx beerTasteGuid (Some beerTaste) StatusCodes.Status200OK t.TasterHasNoLink
+        | Some(index, ({ Token = Some token } as taster)) ->
+            let url = $"{baseUrl ctx}/score/{token}"
+
+            ctx.WriteHtmlView(
+                AdminView.tasterQrView
+                    language
+                    (pageContext ctx (Some beerTaste))
+                    beerTaste
+                    taster.Name
+                    index
+                    (QrCode.svg url)
+            ))
+
 let private tasterInput (form: IFormCollection) : TastersView.TasterInput = {
     Name = formValue form "name"
     Email = formValue form "email"
@@ -1179,6 +1161,68 @@ let private tastersNoticeAt (storage: BeerTasteTableStorage) (beerTasteGuid: str
 
     seeOther $"/{beerTasteGuid}/tasters?notice={code}{fragment}" ctx
 
+/// Sends tasters their personal scoring link by email. Form: taster = name (one taster, sent at once) or
+/// empty (all tasters with an email address, after a confirmation step on the Tasters page). Only in Setup and
+/// Scoring. Redirects to the Tasters page: at the taster's row for one taster, at the send button for all.
+let postAdminSendLinks (storage: BeerTasteTableStorage) (beerTasteGuid: string) : EndpointHandler =
+    adminPost storage beerTasteGuid (fun beerTaste form ctx ->
+        task {
+            let t = getTranslations (getLanguage ctx)
+            let tasterName = formValue form "taster"
+            let sendToAll = String.IsNullOrEmpty tasterName
+
+            let withNotice (code: string) =
+                if sendToAll then
+                    seeOther $"/{beerTasteGuid}/tasters?notice={code}#send-links" ctx
+                else
+                    tastersNoticeAt storage beerTasteGuid code tasterName ctx
+
+            match ctx.RequestServices.GetRequiredService<WebEmail>().Config with
+            | None -> return! withNotice "emailnotconfigured"
+            | Some _ when not (TastersView.canSendLinks beerTaste.ScoringState) -> return! withNotice "linksclosed"
+            | Some emailConfig ->
+                let tasters = Tasters.fetchTasters storage beerTasteGuid
+
+                let selected =
+                    if sendToAll then
+                        tasters
+                    else
+                        tasters
+                        |> List.filter (fun t -> t.Name = tasterName)
+
+                let recipients = Email.scoringLinkRecipients selected
+
+                let withoutEmail = namesWithoutEmail selected (recipients |> List.map (fun (t, _, _) -> t.Name))
+
+                if selected.IsEmpty then
+                    return! withNotice "unknown"
+                elif recipients.IsEmpty then
+                    return! withNotice "noemail"
+                elif sendToAll && formValue form "confirm" <> "yes" then
+                    return!
+                        renderTasters
+                            ctx
+                            tasters
+                            beerTaste
+                            None
+                            (Some(recipients.Length, withoutEmail))
+                            TastersView.Viewing
+                else
+                    let messages =
+                        recipients
+                        |> List.map (fun (taster, email, token) -> {
+                            To = email
+                            ToName = taster.Name
+                            Subject = t.ScoringLinkEmailSubject beerTaste.ShortName
+                            Body =
+                                t.ScoringLinkEmailBody taster.Name beerTaste.ShortName $"{baseUrl ctx}/score/{token}"
+                        })
+
+                    let! sent, failed = sendAndReport ctx emailConfig "taster links" messages
+                    let failedParam = Uri.EscapeDataString(String.concat "," failed)
+                    return! withNotice $"linkssent&sent={sent}&failed={failedParam}"
+        })
+
 /// Renders the Tasters page with status 422 and the row still in edit (or add) mode with the entered values.
 let private renderTastersInvalid
     (ctx: HttpContext)
@@ -1187,7 +1231,7 @@ let private renderTastersInvalid
     (mode: TastersView.TasterRowMode)
     : Task =
     ctx.SetStatusCode StatusCodes.Status422UnprocessableEntity
-    renderTasters ctx tasters beerTaste None mode
+    renderTasters ctx tasters beerTaste None None mode
 
 /// Edits a taster's name, email and birth year (Setup, Scoring, Closed). A rename keeps token and scores.
 /// Form: originalName, name, email, birthYear.
@@ -1277,7 +1321,7 @@ let postAdminRemoveTaster (dc: DataCache) (storage: BeerTasteTableStorage) (beer
                 with
                 | None -> return! withNotice "unknown"
                 | Some taster when formValue form "confirm" <> "yes" ->
-                    return! renderTasters ctx tasters beerTaste None (TastersView.ConfirmingRemove taster.Name)
+                    return! renderTasters ctx tasters beerTaste None None (TastersView.ConfirmingRemove taster.Name)
                 | Some taster ->
                     do! Tasters.removeTaster storage beerTasteGuid taster
                     dc.Invalidate beerTasteGuid
@@ -1617,6 +1661,7 @@ let endpoints (dc: DataCache) storage =
             routef "/score/{%s}" (scoringPage dc storage)
             routef "/{%s}/admin" (adminPage storage)
             routef "/{%s}/admin/signup-qr" (adminSignupQr storage)
+            routef "/{%s}/admin/taster-qr" (adminTasterQr storage)
             routef "/{%s}/results" (resultsGate (resultsIndex dc))
             routef "/{%s}/results/bestbeers" (resultsGate (bestBeers dc))
             routef "/{%s}/results/controversial" (resultsGate (controversial dc))

@@ -28,6 +28,20 @@ let cancel () =
 let add () =
     svg """<path d="M12 5v14"/><path d="M5 12h14"/>"""
 
+/// Two overlapping rectangles
+let copy () =
+    svg
+        """<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>"""
+
+/// QR-code-like squares
+let qrCode () =
+    svg
+        """<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M21 14v7h-4"/><path d="M14 21h.01"/>"""
+
+/// Envelope
+let mail () =
+    svg """<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>"""
+
 /// A link shown as an icon, with CSS classes `cls`; `label` is its accessible name and tooltip.
 let iconLinkWith (cls: string) (href: string) (label: string) (icon: unit -> HtmlElement) : HtmlElement =
     a(href = href, class' = cls, title = label).attr("aria-label", label) { icon () }
@@ -42,3 +56,14 @@ let iconButtonWith (cls: string) (label: string) (icon: unit -> HtmlElement) : H
 
 /// A submit button shown as an icon; `label` is its accessible name and tooltip.
 let iconButton (label: string) (icon: unit -> HtmlElement) : HtmlElement = iconButtonWith "icon-button" label icon
+
+/// An icon button that copies `text` to the clipboard (needs `/js/copy.js`; hidden without JavaScript). While
+/// the copy is confirmed it shows a check mark and `copiedLabel` as its name and tooltip.
+let copyButton (text: string) (label: string) (copiedLabel: string) : HtmlElement =
+    button(type' = "button", class' = "icon-button js-only", title = label)
+        .attr("aria-label", label)
+        .attr("data-copy", text)
+        .attr("data-copied-text", copiedLabel) {
+        span (class' = "copy-icon") { copy () }
+        span (class' = "copied-icon") { save () }
+    }
