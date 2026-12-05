@@ -1,6 +1,6 @@
 ## 0. Prerequisite
 
-- [x] 0.1 `create-event-on-web` task 3.3 (open-scoring hint in `AdminView.lifecycle`) is applied; this change moves that hint
+- [x] 0.1 `create-event-on-web` (archived 2026-12-05) task 3.3 (open-scoring hint in `AdminView.lifecycle`) is applied; this change moves that hint
 
 ## 1. Lifecycle moves in Common
 

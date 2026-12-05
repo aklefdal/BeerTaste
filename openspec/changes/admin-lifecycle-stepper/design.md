@@ -10,7 +10,7 @@ Setup ──open──▶ Scoring ──finish──▶ Closed ──present─�
 
 It is linear: every state has at most one forward move and at most one back move, and back always returns to the previous step. That makes a stepper ("progress tracker") an exact picture of the state machine, not a simplification.
 
-The `create-event-on-web` change (implemented, not yet archived) added a hint in `Setup` listing what is missing before scoring can open (`OpenScoring.missingRequirements`, two beers and two tasters). This change moves that hint, as it is in `AdminView.lifecycle` today, into the "What now?" panel.
+The `create-event-on-web` change (archived 2026-12-05) added a hint in `Setup` listing what is missing before scoring can open (`OpenScoring.missingRequirements`, two beers and two tasters). This change moves that hint, as it is in `AdminView.lifecycle` today, into the "What now?" panel.
 
 The site's style (`wwwroot/main.css`) is plain black and white; the dashboard keeps its page-specific CSS in the `styles` string of `AdminView.fs`.
 
@@ -94,7 +94,6 @@ New `Translations` fields (English and Norwegian): `LifecycleHeading`, step desc
 
 ## Risks / Trade-offs
 
-- [`create-event-on-web` is implemented but not archived, and its delta specs touch `scoring-admin` and `tasting-lifecycle` too] → archive it before this change, so this change's `scoring-admin` delta applies to the updated spec; its open-scoring hint is moved into the "What now?" panel, not duplicated.
 - [Stepper suggests a strictly linear flow, but `Closed → Scoring` and `Presented → Closed` go back] → back moves are explicit buttons, and going back simply moves the highlight one step back; the done/current/upcoming rendering is purely positional, so it stays correct.
 - [Legacy events without a stored state are `Presented`, so the stepper shows every step as done although they never ran through the web] → acceptable; it is the truth as far as the app is concerned.
 - [More text on the dashboard] → descriptions are one short line per step; the "What now?" panel lists at most four items.

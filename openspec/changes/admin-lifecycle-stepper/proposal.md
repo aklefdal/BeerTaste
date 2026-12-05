@@ -29,4 +29,4 @@ None.
 - `BeerTaste.Common/ScoringState.fs`: pure helpers `ScoringState.all` (ordered states), `ScoringState.forward` / `ScoringState.backward` (the command for each move, if any); tests in `BeerTaste.Tests/ScoringStateTests.fs`.
 - `BeerTaste.Web/templates/AdminView.fs`: new stepper, moves and "What now?" panel replacing `lifecycle`; section order; matrix hidden in `Setup`; styles.
 - `BeerTaste.Web/Localization.fs`: step descriptions, "What now?" panel texts and step status texts for screen readers (English and Norwegian).
-- No storage, endpoint or Console changes. Builds on `create-event-on-web` (implemented, not yet archived): its open-scoring requirements hint in `Setup` moves into the "What now?" panel.
+- No storage, endpoint or Console changes. Builds on `create-event-on-web` (archived 2026-12-05): its open-scoring requirements hint in `Setup` moves into the "What now?" panel.
