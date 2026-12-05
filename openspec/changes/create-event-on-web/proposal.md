@@ -6,7 +6,7 @@ Today only the Console can create a beer tasting, and only a global admin can as
 
 - The homepage (`/`) is rewritten. Today's welcome text ("Welcome to the beer tasting results! … navigate to /{beerTasteGuid}") is removed.
   - Not logged in: a short text "Log in to create your event" and the login button.
-  - Logged in with a verified email address: a form to create an event (short name, description, date) and a list of "Your events" (the events the user is the event admin of; for a global admin, all events), each linking to its Home page and admin dashboard.
+  - Logged in with a verified email address: a form to create an event (short name, description, date) and a list of "Your events" (the events the user is the event admin of; for a global admin also the events that have no event admin, such as Console-created and older events), each linking to its Home page and admin dashboard.
   - Logged in without a verified email address: a message that a verified email address is needed to create an event, and no form.
 - New endpoint `POST /events` (anti-forgery protected, login required): validates the input, creates the event in `Setup` with the creator's verified email as the event admin, and redirects to the new event's admin dashboard.
 - Short names must be unique (case-insensitive) and use only letters a–z, digits, `-` and `_` (2–40 characters), because the Console looks events up by short name and the short name is a table key. Description and date use the existing event-details rules.

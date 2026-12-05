@@ -25,5 +25,19 @@ module EventAdmins =
                 Some EventAdmin
             | _ -> None
 
+    /// Whether the event is in the user's "Your events" list on the homepage: the user is its assigned event
+    /// admin (verified email equal to the admin email, trimmed and case-insensitive), or the user is a global admin
+    /// and the event has no assigned admin. Events assigned to someone else are not listed for a global admin.
+    let isListed (globalAdmins: string list) (eventAdminEmail: string option) (user: User) : bool =
+        let assigned =
+            eventAdminEmail
+            |> Option.map _.Trim()
+            |> Option.filter (fun email -> email <> "")
+
+        match user.Email, assigned with
+        | None, _ -> false
+        | Some email, Some assigned -> String.Equals(email.Trim(), assigned, StringComparison.OrdinalIgnoreCase)
+        | Some _, None -> Users.isAdmin globalAdmins user
+
     /// Only a global admin may set, change or clear an event's admin email.
     let canAssignAdmin (role: AdminRole option) : bool = role = Some GlobalAdmin

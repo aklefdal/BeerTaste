@@ -65,16 +65,22 @@ The short name SHALL be 2 to 40 characters and contain only the letters a–z or
 - **AND** the entered description is still in the form
 
 ### Requirement: The user's events on the homepage
-For a logged-in user, the homepage SHALL list the events the user is admin for, with each event's short name, description and date, a link to its Home page and a link to its admin dashboard, newest date first. For a global admin the list SHALL contain every event. For an event admin it SHALL contain only the events whose admin email equals the user's verified email (trimmed, case-insensitive). A user who is admin for no event SHALL see no list.
+For a logged-in user, the homepage SHALL list the events the user is admin for, with each event's short name, description and date, a link to its Home page and a link to its admin dashboard, newest date first. The list SHALL contain the events whose admin email equals the user's verified email (trimmed, case-insensitive). For a global admin it SHALL also contain every event that has no assigned admin, but SHALL NOT contain events assigned to another admin. A user with no listed event SHALL see no list.
 
 #### Scenario: Event admin sees their events
 - **WHEN** Kari is the event admin of "jul2026" and "paske2027" and opens `/`
 - **THEN** the page lists "paske2027" and "jul2026", in that order, each with links to its Home page and admin dashboard
 - **AND** no other event is listed
 
-#### Scenario: Global admin sees all events
-- **WHEN** a global admin opens `/`
-- **THEN** every event is listed, also those without an assigned admin and those created by the Console
+#### Scenario: Global admin sees their own events and events without an admin
+- **WHEN** a global admin with the verified email `alf@example.com` opens `/`, and the events are "jul2026" (admin `kari@example.com`), "fest2026" (admin `alf@example.com`) and "gammel2019" (no assigned admin, created by the Console)
+- **THEN** "fest2026" and "gammel2019" are listed
+- **AND** "jul2026" is not listed
+
+#### Scenario: Event assigned away leaves the global admin's list
+- **WHEN** a global admin assigns `per@example.com` as event admin of an event that had no assigned admin, and then opens `/`
+- **THEN** that event is no longer in the global admin's list
+- **AND** the global admin can still open its admin dashboard
 
 #### Scenario: New event appears at once
 - **WHEN** Kari creates "jul2026" and then opens `/`

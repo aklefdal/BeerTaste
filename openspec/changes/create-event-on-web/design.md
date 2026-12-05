@@ -45,7 +45,9 @@ New handler `postCreateEvent`: `validateAntiforgery` → no user → 401; user w
 - Route is `/events`, not `/{guid}/…`, since there is no event yet. The form posts there from `/`.
 
 ### 4. Homepage reads events from storage, not the cache
-`homepage` fetches `fetchAllBeerTastes` for a logged-in user and filters with `EventAdmins.roleFor settings.AdminEmails event.AdminEmail user` (`Some _` = listed), sorted by `Date` descending then short name. Not logged in → no query. `DataCache` is per event GUID, so there is no list to invalidate; reading storage makes a new event appear at once. The list query is a small scan; fine at this scale.
+`homepage` fetches `fetchAllBeerTastes` for a logged-in user and filters with the pure `EventAdmins.isListed globalAdmins eventAdminEmail user`, sorted by `Date` descending then short name. An event is listed when the user's verified email equals its `AdminEmail` (trimmed, case-insensitive), or when the user is a global admin and the event has no `AdminEmail`. A global admin does not see events assigned to another event admin: the list is "my tastings", not a site overview, and those events have someone looking after them. The global admin still has access to them by GUID.
+- *Alternative*: list every event for a global admin (`roleFor … |> Option.isSome`). Rejected — the list grows with every user's events and buries the admin's own.
+- Consequence: when a global admin assigns an event to someone else, it disappears from their homepage list. A separate "all events" view can be added later if needed. Not logged in → no query. `DataCache` is per event GUID, so there is no list to invalidate; reading storage makes a new event appear at once. The list query is a small scan; fine at this scale.
 - `Homepage.view` gets a `HomepageModel` DU: `Visitor | NoVerifiedEmail | SignedIn of events: BeerTaste list * form: CreateEventForm` where `CreateEventForm` holds the entered values and errors (empty on GET, default date = today).
 - The homepage sets `Cache-Control: no-store` (content now depends on the user and contains an anti-forgery token).
 - The homepage keeps its own layout/top bar; only the content block changes. Old strings `WelcomeMessage`, `NavigateToEvent`, `EventGuidPlaceholder` are removed.
@@ -67,7 +69,7 @@ New handler `postCreateEvent`: `validateAntiforgery` → no user → 401; user w
 ## Risks / Trade-offs
 
 - [Two users create the same short name at the same moment; both pass the uniqueness check, and both rows are inserted because the PartitionKeys differ] → Accept: very unlikely at this scale. `getBeerTasteGuid` would then pick one of them for the Console; the web always uses GUIDs. A reservation row keyed by the lower-cased short name could be added later if needed.
-- [Anyone with a Google account can create events, so spam events are possible] → Accept for now; events are only reachable by GUID and only listed to their admin and global admins. A per-user limit can be added later.
+- [Anyone with a Google account can create events, so spam events are possible] → Accept for now; events are only reachable by GUID and only listed to their event admin (global admins see only events without an event admin). A per-user limit can be added later.
 - [Full scan of `beertaste` on every logged-in homepage view] → The table holds one row per event (tens to hundreds); acceptable. Revisit with a cache if it grows.
 - [Raising the opening minimum could block an admin who is mid-setup with one beer] → Intended; the dashboard hint says what is missing before they try.
 - [Admin's email address is now visible to all tasters of the event] → They are hosting the tasting and already known to the guests; the email body states it plainly. Global admins sending on behalf of an event admin also expose their address — acceptable, they performed the action.

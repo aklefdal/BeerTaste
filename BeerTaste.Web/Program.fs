@@ -172,12 +172,13 @@ let requireResultsVisible (dc: DataCache) (beerTasteGuid: string) (handler: Endp
                 ctx.WriteHtmlView(ResultsIndex.notAvailableView beerTasteGuid (getLanguage ctx) page)
         | None -> handler ctx
 
-/// The events the user is admin for (all events for a global admin), newest date first, then by short name.
+/// The user's events: those they are the event admin of, and for a global admin also those without an event admin.
+/// Newest date first, then by short name.
 let private eventsOfUser (ctx: HttpContext) (allEvents: BeerTaste list) (user: User) : BeerTaste list =
     let settings = ctx.RequestServices.GetRequiredService<PageSettings>()
 
     allEvents
-    |> List.filter (fun event -> (EventAdmins.roleFor settings.AdminEmails event.AdminEmail user).IsSome)
+    |> List.filter (fun event -> EventAdmins.isListed settings.AdminEmails event.AdminEmail user)
     |> List.sortBy (fun event -> -event.Date.DayNumber, event.ShortName)
 
 /// Renders the homepage. `form` = the create form to show (entered values and errors), None = an empty form.
