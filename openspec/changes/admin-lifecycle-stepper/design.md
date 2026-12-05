@@ -10,7 +10,7 @@ Setup ──open──▶ Scoring ──finish──▶ Closed ──present─�
 
 It is linear: every state has at most one forward move and at most one back move, and back always returns to the previous step. That makes a stepper ("progress tracker") an exact picture of the state machine, not a simplification.
 
-The in-flight `create-event-on-web` change adds a hint in `Setup` listing what is missing before scoring can open (`OpenScoring.missingRequirements`, two beers and two tasters). This change moves that hint into the "Now" panel and assumes that change is applied first.
+The `create-event-on-web` change (implemented, not yet archived) added a hint in `Setup` listing what is missing before scoring can open (`OpenScoring.missingRequirements`, two beers and two tasters). This change moves that hint, as it is in `AdminView.lifecycle` today, into the "What now?" panel.
 
 The site's style (`wwwroot/main.css`) is plain black and white; the dashboard keeps its page-specific CSS in the `styles` string of `AdminView.fs`.
 
@@ -69,9 +69,9 @@ Alternative: an SVG state diagram with all five arrows — more faithful to "sta
 
 Rendered below the stepper by `ScoringState.backward`/`forward`, reusing `stateForm` (same POST, same `command` values: `open|finish|reopen|present|unpresent`). The forward button is primary (filled, right-aligned, `→` after the label); the back button is secondary (outlined, left-aligned, `←` before the label). Arrows are `aria-hidden`; the labels stay the existing `OpenScoring`, `FinishScoring`, `MarkAsPresented`, `ReopenScoring`, `BackToClosed`. The finish confirmation (`AdminConfirm.FinishMissing`) replaces the moves area, unchanged.
 
-In `Setup` with missing requirements the forward button stays enabled; the hint in the "Now" panel says what is missing and the server keeps refusing (the existing redirect with `missingbeers`/`missingtasters`). A disabled button would hide why, and the server is the authority anyway.
+In `Setup` with missing requirements the forward button stays enabled; the hint in the "What now?" panel says what is missing and the server keeps refusing (the existing redirect with `missingbeers`/`missingtasters`). A disabled button would hide why, and the server is the authority anyway.
 
-### 4. "Now" panel
+### 4. "What now?" panel
 
 A `section class="lifecycle-now"` rendered next to the stepper (below it on narrow screens) with a heading "What now?" and, per state, a one-sentence explanation and a short list of facts/actions computed from the `AdminModel` (no new data loads):
 
@@ -86,18 +86,18 @@ A `section class="lifecycle-now"` rendered next to the stepper (below it on narr
 
 ### 5. Section order and matrix visibility
 
-Page order: title + notice → links (event/beers/tasters) → lifecycle (stepper, moves, Now panel) → signup (`Setup`) → results email (`Closed`/`Presented`) → score matrix (not in `Setup`; gets `id="scores"`). In `Setup` there are no score rows until scoring opens (`Scores.ensureMatrix`), so the matrix would be an empty grid of dashes.
+Page order: title + notice → links (event/beers/tasters) → lifecycle (stepper, moves, "What now?" panel) → signup (`Setup`) → results email (`Closed`/`Presented`) → score matrix (not in `Setup`; gets `id="scores"`). In `Setup` there are no score rows until scoring opens (`Scores.ensureMatrix`), so the matrix would be an empty grid of dashes.
 
 ### 6. Localization
 
-New `Translations` fields (English and Norwegian): `LifecycleHeading`, step descriptions `StepSetupHelp`, `StepScoringHelp`, `StepClosedHelp`, `StepPresentedHelp`, status texts `StepDone`, `StepCurrent`, `StepUpcoming`, `NowHeading`, the per-state explanations and the parameterised fact texts (`BeerCount: int -> string`, `TasterCount`, `ScoresGiven: int -> int -> string`, `TastersComplete: int -> int -> string`, `MissingScores: int -> string`, `AllScoresIn`, `CheckResultsBeforePresenting`, `ResultsArePublic`, `RequirementMet` etc.). `ScoringStateLabel` is no longer used on the dashboard; keep it if used elsewhere, otherwise remove it.
+New `Translations` fields (English and Norwegian): `LifecycleHeading`, step descriptions `StepSetupHelp`, `StepScoringHelp`, `StepClosedHelp`, `StepPresentedHelp`, status texts `StepDone`, `StepCurrent`, `StepUpcoming`, `NowHeading`, the per-state explanations and the parameterised fact texts (`BeerCount: int -> string`, `TasterCount`, `ScoresGiven: int -> int -> string`, `TastersComplete: int -> int -> string`, `MissingScores: int -> string`, `AllScoresIn`, `CheckResultsBeforePresenting`, `ResultsArePublic`, `RequirementMet` etc.). `ScoringStateLabel` is only used by the dashboard's old state heading, so it is removed (English and Norwegian).
 
 ## Risks / Trade-offs
 
-- [Depends on the unarchived `create-event-on-web` change touching the same `lifecycle` function] → apply this change after that one's AdminView task (3.3) is done; the hint is moved, not duplicated.
+- [`create-event-on-web` is implemented but not archived, and its delta specs touch `scoring-admin` and `tasting-lifecycle` too] → archive it before this change, so this change's `scoring-admin` delta applies to the updated spec; its open-scoring hint is moved into the "What now?" panel, not duplicated.
 - [Stepper suggests a strictly linear flow, but `Closed → Scoring` and `Presented → Closed` go back] → back moves are explicit buttons, and going back simply moves the highlight one step back; the done/current/upcoming rendering is purely positional, so it stays correct.
 - [Legacy events without a stored state are `Presented`, so the stepper shows every step as done although they never ran through the web] → acceptable; it is the truth as far as the app is concerned.
-- [More text on the dashboard] → descriptions are one short line per step; the Now panel lists at most four items.
+- [More text on the dashboard] → descriptions are one short line per step; the "What now?" panel lists at most four items.
 
 ## Migration Plan
 

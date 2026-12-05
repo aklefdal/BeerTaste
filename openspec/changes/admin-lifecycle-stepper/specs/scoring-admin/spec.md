@@ -44,7 +44,7 @@ From the moment scoring opens (`Scoring`, `Closed` and `Presented`), the dashboa
 Next to the lifecycle, the dashboard SHALL show a "What now?" panel that explains the current state in one sentence and lists what the admin does in it, with figures from the event and links to where it is done:
 - `Setup`: the number of beers (link to the Beers page) and tasters (link to the Tasters page), whether the minimum for opening scoring is met and otherwise what is missing, and a link to the signup QR code.
 - `Scoring`: how many scores are given out of the total (beers × tasters) and how many tasters have scored every beer.
-- `Closed`: how many scores are missing, or that all scores are in, and that the results can be checked and a test email sent before presenting.
+- `Closed`: how many scores are missing, or that all scores are in, and links to check the results and to send a test email before presenting.
 - `Presented`: a link to the results, and whether the results email has been sent (when, and to how many) or not yet.
 
 #### Scenario: Setup not ready

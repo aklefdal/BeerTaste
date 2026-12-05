@@ -1,6 +1,6 @@
 ## 0. Prerequisite
 
-- [ ] 0.1 Make sure `create-event-on-web` task 3.3 (open-scoring hint in `AdminView`) is applied, since this change moves that hint
+- [x] 0.1 `create-event-on-web` task 3.3 (open-scoring hint in `AdminView.lifecycle`) is applied; this change moves that hint
 
 ## 1. Lifecycle moves in Common
 
@@ -10,7 +10,7 @@
 ## 2. Translations
 
 - [ ] 2.1 Add to `Translations` (English and Norwegian): `LifecycleHeading`, `StepSetupHelp`, `StepScoringHelp`, `StepClosedHelp`, `StepPresentedHelp`, `StepDone`, `StepCurrent`, `StepUpcoming`, `NowHeading`, `NowSetup`, `NowScoring`, `NowClosed`, `NowPresented`, `BeerCount: int -> string`, `TasterCount: int -> string`, `ReadyToOpen`, `ScoresGiven: int -> int -> string`, `TastersComplete: int -> int -> string`, `MissingScores: int -> string`, `AllScoresIn`, `CheckResultsBeforePresenting`, `ResultsArePublic`, link texts for signup QR, score matrix and results
-- [ ] 2.2 Remove `ScoringStateLabel` if it is no longer used anywhere
+- [ ] 2.2 Remove `ScoringStateLabel` (English and Norwegian); the dashboard was its only user
 
 ## 3. Dashboard
 
