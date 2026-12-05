@@ -206,3 +206,29 @@ module BeerEditsTests =
     let ``canEdit and canAddOrRemove follow state`` (state: ScoringState) (canEdit: bool) (canAddOrRemove: bool) =
         Assert.Equal(canEdit, BeerEdits.canEdit state)
         Assert.Equal(canAddOrRemove, BeerEdits.canAddOrRemove state)
+
+module OpenScoringTests =
+    let cases: obj array seq = [
+        [| 2; 2; ([]: OpenRequirement list) |]
+        [| 1; 5; [ NeedsTwoBeers ] |]
+        [| 5; 1; [ NeedsTwoTasters ] |]
+        [|
+            0
+            0
+            [ NeedsTwoBeers; NeedsTwoTasters ]
+        |]
+        [|
+            1
+            1
+            [ NeedsTwoBeers; NeedsTwoTasters ]
+        |]
+    ]
+
+    [<Theory>]
+    [<MemberData(nameof cases)>]
+    let ``missingRequirements needs two beers and two tasters``
+        (beerCount: int)
+        (tasterCount: int)
+        (expected: OpenRequirement list)
+        =
+        Assert.Equal<OpenRequirement list>(expected, OpenScoring.missingRequirements beerCount tasterCount)

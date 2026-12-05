@@ -100,7 +100,7 @@ let setupBeerTaste (setup: ConsoleSetup) : string =
         let date = promptForDate ()
 
         let beerTasteGuid =
-            addBeerTaste setup.TableStorage.BeerTasteTableClient setup.ShortName description date
+            addBeerTaste setup.TableStorage.BeerTasteTableClient setup.ShortName description date None
 
         let dateStr = date.ToString("yyyy-MM-dd")
         AnsiConsole.MarkupLine($"[green]Successfully added BeerTaste '{setup.ShortName}'![/]")

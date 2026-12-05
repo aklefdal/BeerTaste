@@ -20,9 +20,24 @@ type EmailMessage = {
     ToName: string
     Subject: string
     Body: string
+    /// Reply-To as (name, address); None = replies go to the From address.
+    ReplyTo: (string * string) option
 }
 
+/// The admin who sent an email, as named in the email body.
+type AdminSender =
+    | Named of name: string * email: string
+    | EmailOnly of email: string
+
 module Email =
+    /// The sender of an admin email: named if the admin has a (non-blank) name, otherwise only the email.
+    let adminSender (name: string) (email: string) : AdminSender =
+        let email = email.Trim()
+
+        match name |> Option.ofObj |> Option.map _.Trim() with
+        | Some name when name <> "" -> Named(name, email)
+        | _ -> EmailOnly email
+
     let maskEmail (email: string) =
         match email.Split '@' with
         | [| local; domain |] ->
@@ -72,10 +87,15 @@ module Email =
         + "</body></html>"
 
     /// The message as plain text plus an HTML alternative (same content, with clickable links).
-    let private toMimeMessage (config: EmailConfiguration) (message: EmailMessage) : MimeMessage =
+    let toMimeMessage (config: EmailConfiguration) (message: EmailMessage) : MimeMessage =
         let mimeMessage = new MimeMessage()
         mimeMessage.From.Add(MailboxAddress(config.FromName, config.FromEmail))
         mimeMessage.To.Add(MailboxAddress(message.ToName, message.To))
+
+        match message.ReplyTo with
+        | Some(name, address) -> mimeMessage.ReplyTo.Add(MailboxAddress(name, address))
+        | None -> ()
+
         mimeMessage.Subject <- message.Subject
         let body = BodyBuilder(TextBody = message.Body, HtmlBody = textToHtml message.Body)
         mimeMessage.Body <- body.ToMessageBody()

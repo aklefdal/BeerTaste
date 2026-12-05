@@ -121,16 +121,34 @@ let private lifecycle (t: Translations) (antiforgery: unit -> HtmlElement) (mode
                 }
             }
         | _ ->
-            div (class' = "admin-actions") {
+            Fragment() {
+                // In Setup: what is still missing before scoring can open (the server refuses to open anyway).
                 match model.BeerTaste.ScoringState with
-                | Setup -> stateForm guid antiforgery "open" t.OpenScoring
-                | Scoring -> stateForm guid antiforgery "finish" t.FinishScoring
-                | Closed ->
-                    Fragment() {
-                        stateForm guid antiforgery "reopen" t.ReopenScoring
-                        stateForm guid antiforgery "present" t.MarkAsPresented
-                    }
-                | Presented -> stateForm guid antiforgery "unpresent" t.BackToClosed
+                | Setup ->
+                    match OpenScoring.missingRequirements model.Beers.Length model.Tasters.Length with
+                    | [] -> ()
+                    | missing ->
+                        ul (class' = "open-requirements") {
+                            for requirement in missing do
+                                li () {
+                                    match requirement with
+                                    | NeedsTwoBeers -> t.MissingBeers
+                                    | NeedsTwoTasters -> t.MissingTasters
+                                }
+                        }
+                | _ -> ()
+
+                div (class' = "admin-actions") {
+                    match model.BeerTaste.ScoringState with
+                    | Setup -> stateForm guid antiforgery "open" t.OpenScoring
+                    | Scoring -> stateForm guid antiforgery "finish" t.FinishScoring
+                    | Closed ->
+                        Fragment() {
+                            stateForm guid antiforgery "reopen" t.ReopenScoring
+                            stateForm guid antiforgery "present" t.MarkAsPresented
+                        }
+                    | Presented -> stateForm guid antiforgery "unpresent" t.BackToClosed
+                }
             }
     }
 

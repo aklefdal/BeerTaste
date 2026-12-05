@@ -21,6 +21,15 @@ type EventDetailsError =
     | DescriptionTooLong
     | DateInvalid
 
+/// Why a new event from the homepage form was rejected.
+[<RequireQualifiedAccess>]
+type NewEventError =
+    | ShortNameMissing
+    | ShortNameInvalid
+    | ShortNameTaken
+    | DescriptionTooLong
+    | DateInvalid
+
 module BeerTasteStorage =
     let private resultsSentAtProperty = "ResultsSentAt"
     let private resultsSentCountProperty = "ResultsSentCount"
@@ -52,7 +61,14 @@ module BeerTasteStorage =
         |> Seq.map _.PartitionKey
         |> Seq.tryHead
 
-    let addBeerTaste (table: TableClient) (shortName: string) (description: string) (date: DateOnly) =
+    /// Creates an event in Setup. adminEmail is the assigned event admin (stored trimmed); the Console passes None.
+    let addBeerTaste
+        (table: TableClient)
+        (shortName: string)
+        (description: string)
+        (date: DateOnly)
+        (adminEmail: string option)
+        =
         let beerTasteGuid = Guid.NewGuid().ToString()
 
         let beerTaste = {
@@ -62,7 +78,10 @@ module BeerTasteStorage =
             Date = date
             ScoringState = Setup
             ResultsSent = None
-            AdminEmail = None
+            AdminEmail =
+                adminEmail
+                |> Option.map _.Trim()
+                |> Option.filter (fun email -> email <> "")
         }
 
         let entity = beertasteToEntity beerTaste
@@ -114,6 +133,12 @@ module BeerTasteStorage =
         storage.BeerTasteTableClient.Query<TableEntity>(filter = $"PartitionKey eq '{beerTasteGuid}'")
         |> Seq.tryHead
         |> Option.map entityToBeerTaste
+
+    /// Every event (a scan of the small beertaste table).
+    let fetchAllBeerTastes (storage: BeerTasteTableStorage) : BeerTaste list =
+        storage.BeerTasteTableClient.Query<TableEntity>()
+        |> Seq.map entityToBeerTaste
+        |> Seq.toList
 
     /// Changes only the ScoringState property of the event (merge update).
     let setScoringState (storage: BeerTasteTableStorage) (beerTaste: BeerTaste) (state: ScoringState) : unit =
@@ -198,3 +223,59 @@ module BeerTasteStorage =
                 if date.IsNone then
                     DateInvalid
             ]
+
+    [<Literal>]
+    let MinShortNameLength = 2
+
+    [<Literal>]
+    let MaxShortNameLength = 40
+
+    let private shortNamePattern =
+        Text.RegularExpressions.Regex(@"^[A-Za-z0-9_-]+$", Text.RegularExpressions.RegexOptions.Compiled)
+
+    /// Validates a new event from the homepage form. The short name (trimmed) has 2–40 characters of
+    /// A–Z, a–z, 0–9, - and _ and differs (case-insensitively) from every existing short name; description and
+    /// date follow validateDetails. Every error is collected. Returns (short name, description, date).
+    let validateNewEvent
+        (existingShortNames: string list)
+        (shortName: string)
+        (description: string)
+        (dateText: string)
+        : Result<string * string * DateOnly, NewEventError list> =
+        let shortName =
+            shortName
+            |> Option.ofObj
+            |> Option.map _.Trim()
+            |> Option.defaultValue ""
+
+        let isTaken () =
+            existingShortNames
+            |> List.exists (fun existing ->
+                String.Equals(existing.Trim(), shortName, StringComparison.OrdinalIgnoreCase))
+
+        let shortNameErrors = [
+            if shortName = "" then
+                NewEventError.ShortNameMissing
+            elif
+                shortName.Length < MinShortNameLength
+                || shortName.Length > MaxShortNameLength
+                || not (shortNamePattern.IsMatch shortName)
+            then
+                NewEventError.ShortNameInvalid
+            elif isTaken () then
+                NewEventError.ShortNameTaken
+        ]
+
+        let detailErrors, details =
+            match validateDetails description dateText with
+            | Ok details -> [], Some details
+            | Error errors ->
+                errors
+                |> List.map (function
+                    | DescriptionTooLong -> NewEventError.DescriptionTooLong
+                    | DateInvalid -> NewEventError.DateInvalid),
+                None
+
+        match shortNameErrors @ detailErrors, details with
+        | [], Some(description, date) -> Ok(shortName, description, date)
+        | errors, _ -> Error errors

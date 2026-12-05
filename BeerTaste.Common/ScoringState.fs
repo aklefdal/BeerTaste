@@ -85,6 +85,26 @@ module BeerEdits =
     /// Beers are only added or removed before scoring opens.
     let canAddOrRemove (state: ScoringState) : bool = state = Setup
 
+/// What an event in Setup still lacks before scoring can open.
+type OpenRequirement =
+    | NeedsTwoBeers
+    | NeedsTwoTasters
+
+module OpenScoring =
+    [<Literal>]
+    let MinBeers = 2
+
+    [<Literal>]
+    let MinTasters = 2
+
+    /// The requirements for opening scoring that are not met yet; empty when scoring can open.
+    let missingRequirements (beerCount: int) (tasterCount: int) : OpenRequirement list = [
+        if beerCount < MinBeers then
+            NeedsTwoBeers
+        if tasterCount < MinTasters then
+            NeedsTwoTasters
+    ]
+
 module ResultsVisibility =
     /// Results and the score table are shown to admins in every state, and to everyone once presented.
     let canSee (isAdmin: bool) (state: ScoringState) : bool = isAdmin || state = Presented

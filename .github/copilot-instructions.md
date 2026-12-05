@@ -429,6 +429,14 @@ dotnet fsi BeerTaste.Report.fsx
 - Edit forms are rendered only for admins of the event (`Layout.AdminForms`, responses `Cache-Control: no-store`); writes call `dc.Invalidate guid` and redirect (303) with `?notice=` codes (except invalid beer input, see above) (several may be comma-separated) mapped by `noticeText` in `Program.fs`. The admin dashboard links to both pages.
 - **Warning:** the Console Beers push in `Setup` replaces all beers, including beers added or edited on the web.
 
+## Creating Events, Opening Scoring and Admin Emails (Web)
+
+- Homepage (`/`, `Homepage.fs`, `HomepageModel = Visitor | NoVerifiedEmail | SignedIn of events * CreateEventForm`, `Cache-Control: no-store`): not logged in → "Log in to create your event"; logged in without a verified email → a message that one is needed; otherwise "Your events" (events the user is admin for via `EventAdmins.roleFor`, all events for a global admin; newest date first, then short name; links to `/{guid}` and `/{guid}/admin`) and a create form (short name, description, date; default date today; works without JS, anti-forgery). Events are read from storage with `BeerTasteStorage.fetchAllBeerTastes` (not the cache).
+- `POST /events` (`postCreateEvent`): bad anti-forgery → 400, not logged in → 401, no verified email → 403, invalid input → 422 with the homepage form, entered values and every error; success → `BeerTasteStorage.addBeerTaste table shortName description date (Some email)` (event in `Setup`, creator = event admin) and 303 to `/{guid}/admin?notice=created`. The Console calls `addBeerTaste … None`.
+- Common: pure `BeerTasteStorage.validateNewEvent existingShortNames shortName description dateText : Result<string * string * DateOnly, NewEventError list>` — short name trimmed, 2–40 chars of `A–Z a–z 0–9 - _`, unique case-insensitively; description/date as `validateDetails`; every error collected. `NewEventError` is `[<RequireQualifiedAccess>]` (`ShortNameMissing | ShortNameInvalid | ShortNameTaken | DescriptionTooLong | DateInvalid`).
+- Opening scoring needs at least two beers and two tasters: pure `OpenScoring.missingRequirements beerCount tasterCount : OpenRequirement list` (`NeedsTwoBeers | NeedsTwoTasters`, `MinBeers`/`MinTasters` = 2) in `ScoringState.fs`. `postAdminState` redirects with `missingbeers`/`missingtasters` (comma-separated when both); the dashboard shows the same texts above "Open scoring" in `Setup`.
+- Admin emails (scoring links and results, also the test email) end with a sender line `Translations.SentBy` ("Sent by Name (email)." / "Sent by email.") from the pure `Email.adminSender name email : AdminSender` (`Named | EmailOnly`; blank name → `EmailOnly`) and set `EmailMessage.ReplyTo` to the admin; From stays the configured SMTP sender. `ScoringLinkEmailBody`/`ResultsEmailBody` take the sender line as a last `string option` argument. The signup email has no sender line and `ReplyTo = None`.
+
 ## Code Formatting
 
 All F# code uses:

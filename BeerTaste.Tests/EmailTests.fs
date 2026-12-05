@@ -187,3 +187,50 @@ module ResultsRecipientsTests =
             |> List.exactlyOne
 
         Assert.Equal("ola@example.com", email)
+
+module AdminSenderTests =
+    [<Fact>]
+    let ``adminSender with a name is Named, trimmed`` () =
+        Assert.Equal(
+            Named("Kari Nordmann", "kari@example.com"),
+            Email.adminSender " Kari Nordmann " " kari@example.com "
+        )
+
+    [<Theory>]
+    [<InlineData("")>]
+    [<InlineData("   ")>]
+    [<InlineData(null)>]
+    let ``adminSender without a name is EmailOnly`` (name: string) =
+        Assert.Equal(EmailOnly "kari@example.com", Email.adminSender name "kari@example.com")
+
+module ReplyToTests =
+    let config = {
+        SmtpServer = "smtp.example.com"
+        SmtpPort = 587
+        SmtpUsername = "user"
+        SmtpPassword = "secret"
+        FromEmail = "noreply@example.com"
+        FromName = "BeerTaste"
+    }
+
+    let message replyTo = {
+        To = "per@example.com"
+        ToName = "Per"
+        Subject = "Results"
+        Body = "Hello"
+        ReplyTo = replyTo
+    }
+
+    [<Fact>]
+    let ``toMimeMessage sets Reply-To when given`` () =
+        let mime = Email.toMimeMessage config (message (Some("Kari Nordmann", "kari@example.com")))
+        let replyTo = mime.ReplyTo.Mailboxes |> Seq.exactlyOne
+
+        Assert.Equal("kari@example.com", replyTo.Address)
+        Assert.Equal("Kari Nordmann", replyTo.Name)
+        Assert.Equal("noreply@example.com", (mime.From.Mailboxes |> Seq.exactlyOne).Address)
+
+    [<Fact>]
+    let ``toMimeMessage has no Reply-To when not given`` () =
+        let mime = Email.toMimeMessage config (message None)
+        Assert.Empty(mime.ReplyTo)

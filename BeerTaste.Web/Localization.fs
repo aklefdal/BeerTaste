@@ -66,9 +66,20 @@ type Translations = {
     LanguageLabel: string
 
     // Homepage
-    WelcomeMessage: string
-    NavigateToEvent: string
-    EventGuidPlaceholder: string
+    LoginToCreateEvent: string
+    CreateEventNeedsVerifiedEmail: string
+    CreateEventHeading: string
+    ShortNameLabel: string
+    /// min length -> max length -> hint about the allowed characters
+    ShortNameHint: int -> int -> string
+    CreateEventButton: string
+    CreateEventHasErrors: string
+    YourEvents: string
+    ShortNameMissing: string
+    /// min length -> max length -> message
+    ShortNameInvalid: int -> int -> string
+    ShortNameTaken: string
+    EventCreated: string
 
     // Error messages
     PageNotFound: string
@@ -150,8 +161,10 @@ type Translations = {
     EmailNotConfigured: string
     LinksNotSentWhenClosed: string
     ScoringLinkEmailSubject: string -> string
-    /// taster name -> event name -> scoring URL -> plain-text body
-    ScoringLinkEmailBody: string -> string -> string -> string
+    /// The last paragraph of an email sent by an admin action, naming the admin
+    SentBy: BeerTaste.Common.AdminSender -> string
+    /// taster name -> event name -> scoring URL -> sender line (SentBy) -> plain-text body
+    ScoringLinkEmailBody: string -> string -> string -> string option -> string
     // Results email
     ResultsEmailHeading: string
     SendResultsEmail: string
@@ -169,8 +182,8 @@ type Translations = {
     TestEmailFailed: string
     NoVerifiedEmail: string
     ResultsEmailSubject: string -> string
-    /// taster name -> event name -> results URL -> plain-text body
-    ResultsEmailBody: string -> string -> string -> string
+    /// taster name -> event name -> results URL -> sender line (SentBy) -> plain-text body
+    ResultsEmailBody: string -> string -> string -> string option -> string
     // Taster signup page (/{guid}/join)
     SignupPageTitle: string
     SignupHeading: string
@@ -327,9 +340,20 @@ let englishTranslations: Translations = {
     LanguageLabel = "Language"
 
     // Homepage
-    WelcomeMessage = "Welcome to the beer tasting results!"
-    NavigateToEvent = "To view results from an event, navigate to:"
-    EventGuidPlaceholder = "/{{beerTasteGuid}}"
+    LoginToCreateEvent = "Log in to create your event."
+    CreateEventNeedsVerifiedEmail =
+        "Your login has no verified email address. A verified email address is needed to create an event."
+    CreateEventHeading = "Create an event"
+    ShortNameLabel = "Short name"
+    ShortNameHint = fun min max -> $"{min}–{max} characters: letters a–z, digits, - and _. Cannot be changed later."
+    CreateEventButton = "Create event"
+    CreateEventHasErrors = "Please correct the fields marked below."
+    YourEvents = "Your events"
+    ShortNameMissing = "Enter a short name."
+    ShortNameInvalid =
+        fun min max -> $"The short name must be {min}–{max} characters and use only letters a–z, digits, - and _."
+    ShortNameTaken = "That short name is already taken. Choose another."
+    EventCreated = "Your event is created. Add beers and tasters, then open scoring."
 
     // Error messages
     PageNotFound = "Page not found!"
@@ -380,8 +404,8 @@ let englishTranslations: Translations = {
     ConfirmFinish = fun missing -> $"{missing} scores are missing. Finish scoring anyway?"
     ConfirmFinishButton = "Yes, finish scoring"
     Cancel = "Cancel"
-    MissingBeers = "Cannot open scoring: the event has no beers."
-    MissingTasters = "Cannot open scoring: the event has no tasters."
+    MissingBeers = "At least two beers are needed to open scoring."
+    MissingTasters = "At least two tasters are needed to open scoring."
     InvalidTransition = "That change of scoring state is not allowed."
     InvalidScore = "A score must be empty or between 1 and 10."
     ScoresLockedInSetup = "Scores cannot be edited before scoring has opened."
@@ -415,13 +439,20 @@ let englishTranslations: Translations = {
     EmailNotConfigured = "Email is not configured on the server, so nothing can be sent by email."
     LinksNotSentWhenClosed = "Scoring is finished, so links are not sent."
     ScoringLinkEmailSubject = fun eventName -> $"Your scoring link: {eventName}"
+    SentBy =
+        function
+        | BeerTaste.Common.Named(name, email) -> $"Sent by {name} ({email})."
+        | BeerTaste.Common.EmailOnly email -> $"Sent by {email}."
     ScoringLinkEmailBody =
-        fun name eventName url ->
+        fun name eventName url sentBy ->
             $"Hi {name},\n\n"
             + $"Here is your personal link for scoring the beers at \"{eventName}\":\n\n"
             + $"{url}\n\n"
             + "Open it on your phone. You do not need to log in. The link is personal, so please do not share it.\n\n"
             + "Cheers!\n"
+            + (sentBy
+               |> Option.map (fun line -> $"\n{line}\n")
+               |> Option.defaultValue "")
     ResultsEmailHeading = "Results email"
     SendResultsEmail = "Send results email"
     SendTestEmail = "Send test email to me"
@@ -444,11 +475,14 @@ let englishTranslations: Translations = {
     NoVerifiedEmail = "Your login has no verified email address, so the test email cannot be sent."
     ResultsEmailSubject = fun eventName -> $"Results: {eventName}"
     ResultsEmailBody =
-        fun name eventName url ->
+        fun name eventName url sentBy ->
             $"Hi {name},\n\n"
             + $"The results from \"{eventName}\" are ready:\n\n"
             + $"{url}\n\n"
             + "Thank you for taking part!\n"
+            + (sentBy
+               |> Option.map (fun line -> $"\n{line}\n")
+               |> Option.defaultValue "")
     SignupPageTitle = "Sign up"
     SignupHeading = "Sign up as a taster"
     SignupIntro = "Fill in your details to get your personal scoring page."
@@ -605,9 +639,19 @@ let norwegianTranslations: Translations = {
     LanguageLabel = "Språk"
 
     // Homepage
-    WelcomeMessage = "Velkommen til resultatene fra ølsmakingen!"
-    NavigateToEvent = "For å se resultatene fra et arrangement, naviger til:"
-    EventGuidPlaceholder = "/{{beerTasteGuid}}"
+    LoginToCreateEvent = "Logg inn for å lage ditt eget arrangement."
+    CreateEventNeedsVerifiedEmail =
+        "Innloggingen din har ingen bekreftet e-postadresse. Du trenger en bekreftet e-postadresse for å lage et arrangement."
+    CreateEventHeading = "Lag et arrangement"
+    ShortNameLabel = "Kortnavn"
+    ShortNameHint = fun min max -> $"{min}–{max} tegn: bokstavene a–z, sifre, - og _. Kan ikke endres senere."
+    CreateEventButton = "Lag arrangement"
+    CreateEventHasErrors = "Rett opp feltene som er merket nedenfor."
+    YourEvents = "Dine arrangementer"
+    ShortNameMissing = "Skriv inn et kortnavn."
+    ShortNameInvalid = fun min max -> $"Kortnavnet må ha {min}–{max} tegn og bare bruke bokstavene a–z, sifre, - og _."
+    ShortNameTaken = "Det kortnavnet er allerede tatt. Velg et annet."
+    EventCreated = "Arrangementet er laget. Legg til øl og smakere, og åpne så poenggivingen."
 
     // Error messages
     PageNotFound = "Siden ble ikke funnet!"
@@ -658,8 +702,8 @@ let norwegianTranslations: Translations = {
     ConfirmFinish = fun missing -> $"{missing} poeng mangler. Vil du likevel avslutte poenggivingen?"
     ConfirmFinishButton = "Ja, avslutt poenggivingen"
     Cancel = "Avbryt"
-    MissingBeers = "Kan ikke åpne poenggiving: arrangementet har ingen øl."
-    MissingTasters = "Kan ikke åpne poenggiving: arrangementet har ingen smakere."
+    MissingBeers = "Det trengs minst to øl for å åpne poenggivingen."
+    MissingTasters = "Det trengs minst to smakere for å åpne poenggivingen."
     InvalidTransition = "Den endringen av status er ikke tillatt."
     InvalidScore = "Poeng må være tomme eller mellom 1 og 10."
     ScoresLockedInSetup = "Poeng kan ikke endres før poenggivingen er åpnet."
@@ -693,13 +737,20 @@ let norwegianTranslations: Translations = {
     EmailNotConfigured = "E-post er ikke satt opp på serveren, så ingenting kan sendes på e-post."
     LinksNotSentWhenClosed = "Poenggivingen er avsluttet, så lenker sendes ikke."
     ScoringLinkEmailSubject = fun eventName -> $"Din lenke for poenggiving: {eventName}"
+    SentBy =
+        function
+        | BeerTaste.Common.Named(name, email) -> $"Sendt av {name} ({email})."
+        | BeerTaste.Common.EmailOnly email -> $"Sendt av {email}."
     ScoringLinkEmailBody =
-        fun name eventName url ->
+        fun name eventName url sentBy ->
             $"Hei {name}!\n\n"
             + $"Her er din personlige lenke for å gi poeng til ølene på «{eventName}»:\n\n"
             + $"{url}\n\n"
             + "Åpne den på mobilen. Du trenger ikke logge inn. Lenken er personlig, så ikke del den med andre.\n\n"
             + "Skål!\n"
+            + (sentBy
+               |> Option.map (fun line -> $"\n{line}\n")
+               |> Option.defaultValue "")
     ResultsEmailHeading = "Resultater på e-post"
     SendResultsEmail = "Send resultatene på e-post"
     SendTestEmail = "Send test-e-post til meg"
@@ -722,11 +773,14 @@ let norwegianTranslations: Translations = {
     NoVerifiedEmail = "Innloggingen din har ingen bekreftet e-postadresse, så test-e-posten kan ikke sendes."
     ResultsEmailSubject = fun eventName -> $"Resultater: {eventName}"
     ResultsEmailBody =
-        fun name eventName url ->
+        fun name eventName url sentBy ->
             $"Hei {name}!\n\n"
             + $"Resultatene fra «{eventName}» er klare:\n\n"
             + $"{url}\n\n"
             + "Takk for at du var med!\n"
+            + (sentBy
+               |> Option.map (fun line -> $"\n{line}\n")
+               |> Option.defaultValue "")
     SignupPageTitle = "Påmelding"
     SignupHeading = "Meld deg på som smaker"
     SignupIntro = "Fyll inn opplysningene dine for å få din personlige side for poenggiving."
