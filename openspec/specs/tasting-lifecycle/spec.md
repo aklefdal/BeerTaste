@@ -19,16 +19,30 @@ Every event SHALL have exactly one scoring state: `Setup`, `Scoring`, `Closed` o
 - **AND** its scores and results are shown as before
 
 ### Requirement: Allowed state transitions
-Only an admin SHALL change the scoring state. Only `Setup` -> `Scoring`, `Scoring` -> `Closed`, `Closed` -> `Scoring` (reopen), `Closed` -> `Presented` (present) and `Presented` -> `Closed` (back to closed) are allowed. Any other transition SHALL be rejected and leave the state unchanged.
+Only an admin SHALL change the scoring state. Only `Setup` -> `Scoring`, `Scoring` -> `Closed`, `Closed` -> `Scoring` (reopen), `Closed` -> `Presented` (present) and `Presented` -> `Closed` (back to closed) are allowed. Opening scoring (`Setup` -> `Scoring`) SHALL additionally require that the event has at least two beers and at least two tasters. Any other transition, and opening scoring without enough beers or tasters, SHALL be rejected and leave the state unchanged.
 
 #### Scenario: Admin opens scoring
-- **WHEN** an admin opens scoring for an event in `Setup` that has at least one beer and one taster
+- **WHEN** an admin opens scoring for an event in `Setup` that has at least two beers and two tasters
 - **THEN** the event's state becomes `Scoring`
 
-#### Scenario: Opening scoring without beers or tasters is rejected
-- **WHEN** an admin opens scoring for an event in `Setup` that has no beers or no tasters
+#### Scenario: Opening scoring without enough beers or tasters is rejected
+- **WHEN** an admin opens scoring for an event in `Setup` that has fewer than two beers or fewer than two tasters
 - **THEN** the state stays `Setup`
 - **AND** the admin is told what is missing
+
+#### Scenario: One beer is not enough
+- **WHEN** an admin opens scoring for an event in `Setup` with 1 beer and 5 tasters
+- **THEN** the state stays `Setup`
+- **AND** the admin is told that at least two beers are needed
+
+#### Scenario: Both missing
+- **WHEN** an admin opens scoring for an event in `Setup` with 1 beer and 1 taster
+- **THEN** the state stays `Setup`
+- **AND** the admin is told that at least two beers and at least two tasters are needed
+
+#### Scenario: Dashboard shows what is missing before opening
+- **WHEN** an admin opens the dashboard of an event in `Setup` with 3 beers and 1 taster
+- **THEN** the dashboard says that at least two tasters are needed before scoring can open
 
 #### Scenario: Admin finishes scoring
 - **WHEN** an admin finishes scoring for an event in `Scoring`
