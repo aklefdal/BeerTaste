@@ -215,6 +215,39 @@ module ResultsVisibilityTests =
     let ``canSee follows admin and state`` (isAdmin: bool) (state: ScoringState) (expected: bool) =
         Assert.Equal(expected, ResultsVisibility.canSee isAdmin state)
 
+module MenuLinksTests =
+    let scoresCases: obj array seq = [
+        [| true; Setup; false |]
+        [| true; Scoring; true |]
+        [| true; Closed; true |]
+        [| true; Presented; true |]
+        [| false; Setup; false |]
+        [| false; Scoring; false |]
+        [| false; Closed; false |]
+        [| false; Presented; true |]
+    ]
+
+    [<Theory>]
+    [<MemberData(nameof scoresCases)>]
+    let ``showScores follows admin and state`` (isAdmin: bool) (state: ScoringState) (expected: bool) =
+        Assert.Equal(expected, MenuLinks.showScores isAdmin state)
+
+    let resultsCases: obj array seq = [
+        [| true; Setup; false |]
+        [| true; Scoring; false |]
+        [| true; Closed; true |]
+        [| true; Presented; true |]
+        [| false; Setup; false |]
+        [| false; Scoring; false |]
+        [| false; Closed; false |]
+        [| false; Presented; true |]
+    ]
+
+    [<Theory>]
+    [<MemberData(nameof resultsCases)>]
+    let ``showResults follows admin and state`` (isAdmin: bool) (state: ScoringState) (expected: bool) =
+        Assert.Equal(expected, MenuLinks.showResults isAdmin state)
+
 module CanWriteTests =
     let cases: obj array seq = [
         [| Actor.Taster; Setup; false |]

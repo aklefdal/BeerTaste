@@ -45,6 +45,8 @@ type PageContext = {
     /// The current user's admin role for the event shown (on the homepage: global admins only).
     /// Some shows the link to the event's admin dashboard.
     AdminRole: AdminRole option
+    /// The scoring state of the event shown (None = no event known); decides the Scores and Results menu links.
+    ScoringState: ScoringState option
 }
 
 /// True when the current user is admin for the event shown.
@@ -85,6 +87,11 @@ let loginWidget (firebaseConfig: FirebaseConfig option) (t: Translations) : Html
         span (id = "login-widget", style = "display: none;") { () }
 
 let topNavigation (beerTasteGuid: string) (t: Translations) (currentLanguage: Language) (page: PageContext) =
+    // Scores and Results are only linked when the event's state and the viewer's role make the page useful.
+    let showLink rule =
+        page.ScoringState
+        |> Option.exists (rule (isAdmin page))
+
     div (class' = "nav") {
         a (class' = "nav-button", href = $"/{beerTasteGuid}") {
             span (class' = "icon") { raw "🏠" }
@@ -93,8 +100,12 @@ let topNavigation (beerTasteGuid: string) (t: Translations) (currentLanguage: La
 
         a (class' = "nav-button", href = $"/{beerTasteGuid}/beers") { raw t.Beers }
         a (class' = "nav-button", href = $"/{beerTasteGuid}/tasters") { raw t.Tasters }
-        a (class' = "nav-button", href = $"/{beerTasteGuid}/scores") { raw t.Scores }
-        a (class' = "nav-button", href = $"/{beerTasteGuid}/results") { raw t.Results }
+
+        if showLink MenuLinks.showScores then
+            a (class' = "nav-button", href = $"/{beerTasteGuid}/scores") { raw t.Scores }
+
+        if showLink MenuLinks.showResults then
+            a (class' = "nav-button", href = $"/{beerTasteGuid}/results") { raw t.Results }
 
         if isAdmin page then
             a (class' = "nav-button", href = $"/{beerTasteGuid}/admin") { raw t.Admin }

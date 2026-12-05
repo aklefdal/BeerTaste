@@ -147,6 +147,7 @@ let pageContext (ctx: HttpContext) (beerTaste: BeerTaste option) : Layout.PageCo
     {
         Firebase = settings.Firebase
         AdminRole = adminRole ctx beerTaste
+        ScoringState = beerTaste |> Option.map _.ScoringState
     }
 
 /// The page context for an event page, using the cached event.

@@ -127,3 +127,14 @@ module OpenScoring =
 module ResultsVisibility =
     /// Results and the score table are shown to admins in every state, and to everyone once presented.
     let canSee (isAdmin: bool) (state: ScoringState) : bool = isAdmin || state = Presented
+
+module MenuLinks =
+    /// The event menu shows Scores once scoring has opened, and only to viewers who may see the score table.
+    let showScores (isAdmin: bool) (state: ScoringState) : bool =
+        state <> Setup
+        && ResultsVisibility.canSee isAdmin state
+
+    /// The event menu shows Results once scoring is finished, and only to viewers who may see the results.
+    let showResults (isAdmin: bool) (state: ScoringState) : bool =
+        (state = Closed || state = Presented)
+        && ResultsVisibility.canSee isAdmin state
