@@ -52,6 +52,25 @@ module ScoringState =
         | Presented, Unpresent -> Ok Closed
         | _ -> Error(InvalidTransition(state, command))
 
+    /// The states in lifecycle order, as shown by the admin dashboard's stepper.
+    let all: ScoringState list = [ Setup; Scoring; Closed; Presented ]
+
+    /// The command that moves an event one step forward in the lifecycle, if any.
+    let forward (state: ScoringState) : StateCommand option =
+        match state with
+        | Setup -> Some Open
+        | Scoring -> Some Finish
+        | Closed -> Some Present
+        | Presented -> None
+
+    /// The command that moves an event one step back in the lifecycle, if any.
+    let backward (state: ScoringState) : StateCommand option =
+        match state with
+        | Closed -> Some Reopen
+        | Presented -> Some Unpresent
+        | Setup
+        | Scoring -> None
+
 module ScoreWrites =
     /// Tasters may only write while scoring is open. Admins may write while scoring is open or closed.
     /// Nobody may write in Setup or Presented.

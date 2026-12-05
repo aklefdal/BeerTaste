@@ -73,7 +73,7 @@ In `Setup` with missing requirements the forward button stays enabled; the hint 
 
 ### 4. "What now?" panel
 
-A `section class="lifecycle-now"` rendered next to the stepper (below it on narrow screens) with a heading "What now?" and, per state, a one-sentence explanation and a short list of facts/actions computed from the `AdminModel` (no new data loads):
+A `section class="lifecycle-now"` rendered below the stepper and its moves (a horizontal stepper leaves no room beside it) with a heading "What now?" and, per state, a one-sentence explanation and a short list of facts/actions computed from the `AdminModel` (no new data loads):
 
 | State | Content |
 |---|---|

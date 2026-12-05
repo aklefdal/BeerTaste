@@ -62,6 +62,59 @@ module TransitionTests =
                 ] do
                 Assert.NotEqual(Ok Setup, ScoringState.transition state command)
 
+module MoveTests =
+    let private allCommands = [
+        Open
+        Finish
+        Reopen
+        Present
+        Unpresent
+    ]
+
+    let private indexOf state =
+        ScoringState.all |> List.findIndex ((=) state)
+
+    [<Fact>]
+    let ``All lists the states in lifecycle order`` () =
+        Assert.Equal<ScoringState list>([ Setup; Scoring; Closed; Presented ], ScoringState.all)
+
+    [<Fact>]
+    let ``Forward leads to the next state`` () =
+        for state in ScoringState.all do
+            match ScoringState.forward state with
+            | Some command ->
+                Assert.Equal(Ok ScoringState.all[indexOf state + 1], ScoringState.transition state command)
+            | None -> Assert.Equal(Presented, state)
+
+    [<Fact>]
+    let ``Backward leads to the previous state`` () =
+        for state in ScoringState.all do
+            match ScoringState.backward state with
+            | Some command ->
+                Assert.Equal(Ok ScoringState.all[indexOf state - 1], ScoringState.transition state command)
+            | None -> Assert.True(state = Setup || state = Scoring)
+
+    [<Fact>]
+    let ``No forward move from Presented`` () =
+        Assert.Equal(None, ScoringState.forward Presented)
+
+    [<Fact>]
+    let ``No backward move from Setup or Scoring`` () =
+        Assert.Equal(None, ScoringState.backward Setup)
+        Assert.Equal(None, ScoringState.backward Scoring)
+
+    [<Fact>]
+    let ``Every allowed command is the forward or backward move`` () =
+        for state in ScoringState.all do
+            for command in allCommands do
+                match ScoringState.transition state command with
+                | Ok _ ->
+                    Assert.True(
+                        ScoringState.forward state = Some command
+                        || ScoringState.backward state = Some command
+                    )
+                | Error _ -> ()
+
 module ParseTests =
     [<Fact>]
     let ``toString and tryParse round-trip every state`` () =

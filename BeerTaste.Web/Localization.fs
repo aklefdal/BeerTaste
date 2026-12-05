@@ -117,7 +117,31 @@ type Translations = {
 
     // Admin dashboard
     Admin: string
-    ScoringStateLabel: string
+    LifecycleHeading: string
+    StepSetupHelp: string
+    StepScoringHelp: string
+    StepClosedHelp: string
+    StepPresentedHelp: string
+    StepDone: string
+    StepCurrent: string
+    StepUpcoming: string
+    NowHeading: string
+    NowSetup: string
+    NowScoring: string
+    NowClosed: string
+    NowPresented: string
+    BeerCount: int -> string
+    TasterCount: int -> string
+    ReadyToOpen: string
+    ShowSignupQr: string
+    ScoresGiven: int -> int -> string
+    TastersComplete: int -> int -> string
+    HandOutLinks: string
+    MissingScores: int -> string
+    AllScoresIn: string
+    CheckResults: string
+    SendTestEmailLink: string
+    OpenResults: string
     StateSetup: string
     StateScoring: string
     StateClosed: string
@@ -391,7 +415,36 @@ let englishTranslations: Translations = {
 
     // Admin dashboard
     Admin = "Admin"
-    ScoringStateLabel = "Scoring state"
+    LifecycleHeading = "Progress"
+    StepSetupHelp = "Add beers and tasters, and let guests sign up."
+    StepScoringHelp = "Tasters score the beers on their phones."
+    StepClosedHelp = "Scoring is closed. Check and correct the scores."
+    StepPresentedHelp = "The results are public."
+    StepDone = "completed"
+    StepCurrent = "current step"
+    StepUpcoming = "not started"
+    NowHeading = "What now?"
+    NowSetup = "Get the beers and tasters ready. Guests can sign up with the QR code."
+    NowScoring = "The tasters are scoring. Follow their progress and finish scoring when everyone is done."
+    NowClosed = "Nobody can score any more. Check the results before presenting them."
+    NowPresented = "The results are presented and public. Send them to the tasters by email."
+    BeerCount = fun count -> if count = 1 then "1 beer" else $"{count} beers"
+    TasterCount = fun count -> if count = 1 then "1 taster" else $"{count} tasters"
+    ReadyToOpen = "Ready to open scoring."
+    ShowSignupQr = "Show the signup QR code"
+    ScoresGiven = fun given total -> $"{given} of {total} scores given"
+    TastersComplete = fun complete total -> $"{complete} of {total} tasters have scored every beer"
+    HandOutLinks = "Hand out scoring links on the Tasters page"
+    MissingScores =
+        fun count ->
+            if count = 1 then
+                "1 score is missing"
+            else
+                $"{count} scores are missing"
+    AllScoresIn = "All scores are in"
+    CheckResults = "Check the results"
+    SendTestEmailLink = "Send a test email to yourself"
+    OpenResults = "Open the results"
     StateSetup = "Setup"
     StateScoring = "Scoring open"
     StateClosed = "Scoring finished"
@@ -689,7 +742,31 @@ let norwegianTranslations: Translations = {
 
     // Admin dashboard
     Admin = "Admin"
-    ScoringStateLabel = "Status for poenggiving"
+    LifecycleHeading = "Fremdrift"
+    StepSetupHelp = "Legg inn øl og smakere, og la gjestene melde seg på."
+    StepScoringHelp = "Smakerne gir poeng til ølene på mobilen."
+    StepClosedHelp = "Poenggivingen er stengt. Sjekk og rett poengene."
+    StepPresentedHelp = "Resultatene er offentlige."
+    StepDone = "fullført"
+    StepCurrent = "nåværende steg"
+    StepUpcoming = "ikke startet"
+    NowHeading = "Hva nå?"
+    NowSetup = "Gjør klar øl og smakere. Gjestene kan melde seg på med QR-koden."
+    NowScoring = "Smakerne gir poeng. Følg med på fremdriften, og avslutt poenggivingen når alle er ferdige."
+    NowClosed = "Ingen kan gi poeng lenger. Sjekk resultatene før du presenterer dem."
+    NowPresented = "Resultatene er presentert og offentlige. Send dem til smakerne på e-post."
+    BeerCount = fun count -> $"{count} øl"
+    TasterCount = fun count -> if count = 1 then "1 smaker" else $"{count} smakere"
+    ReadyToOpen = "Klar til å åpne poenggivingen."
+    ShowSignupQr = "Vis QR-koden for påmelding"
+    ScoresGiven = fun given total -> $"{given} av {total} poeng er gitt"
+    TastersComplete = fun complete total -> $"{complete} av {total} smakere har gitt poeng til alle ølene"
+    HandOutLinks = "Del ut lenker for poenggiving på smakersiden"
+    MissingScores = fun count -> $"{count} poeng mangler"
+    AllScoresIn = "Alle poengene er gitt"
+    CheckResults = "Sjekk resultatene"
+    SendTestEmailLink = "Send en test-e-post til deg selv"
+    OpenResults = "Åpne resultatene"
     StateSetup = "Oppsett"
     StateScoring = "Poenggiving åpen"
     StateClosed = "Poenggiving avsluttet"

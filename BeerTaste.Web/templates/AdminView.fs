@@ -57,9 +57,8 @@ let formatTime (time: System.DateTimeOffset) : string =
 let private styles =
     """
 .admin-notice { border: 3px solid #b00020; padding: 10px; font-weight: bold; }
-.admin-state { font-size: 1.2em; }
 .admin-actions form { display: inline-block; margin-right: 8px; }
-.admin-actions button, .admin-confirm button { font-size: 1.1em; padding: 10px 18px; cursor: pointer; }
+.admin-actions button, .admin-confirm button, .lifecycle-moves button { font-size: 1.1em; padding: 10px 18px; cursor: pointer; }
 .admin-matrix td.missing { background: #fff3cd; outline: 2px dashed #8a6d00; outline-offset: -4px; }
 .admin-matrix select { font-size: 1em; padding: 4px; }
 .admin-matrix .progress { display: block; font-weight: normal; font-size: 0.9em; }
@@ -67,6 +66,32 @@ let private styles =
 .taster-link { width: 22em; max-width: 100%; }
 form.send-links { display: inline-block; }
 .qr svg { width: 220px; height: 220px; background: #fff; }
+.lifecycle-steps { list-style: none; display: flex; padding: 0; margin: 20px 0; }
+.lifecycle-steps .step { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 8px; }
+.lifecycle-steps .step:not(:last-child)::after { content: ""; position: absolute; top: 16px; left: calc(50% + 20px); width: calc(100% - 40px); height: 4px; background: #bbbbbb; }
+.lifecycle-steps .step.done:not(:last-child)::after { background: #000000; }
+.step-marker { position: relative; z-index: 1; flex-shrink: 0; box-sizing: border-box; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; border: 3px solid #999999; background: #ffffff; color: #555555; }
+.done .step-marker { background: #000000; border-color: #000000; color: #ffffff; }
+.current .step-marker { background: #f2a900; border-color: #000000; color: #000000; box-shadow: 0 0 0 5px #ffe8a3; }
+.step-body { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.step-help { font-size: 0.9em; }
+.upcoming .step-body { color: #555555; }
+.current .step-body strong { font-size: 1.1em; }
+.lifecycle-moves { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.lifecycle-moves .move-forward { margin-left: auto; }
+.move-forward button { background: #000000; color: #ffffff; border: 2px solid #000000; }
+.move-back button { background: #ffffff; color: #000000; border: 2px solid #000000; }
+.lifecycle-now { border: 2px solid #000000; border-left: 10px solid #f2a900; padding: 4px 16px 8px; margin: 16px 0; }
+.lifecycle-now h3 { margin: 8px 0; }
+.lifecycle-now ul { padding-left: 20px; }
+.lifecycle-now li { margin: 4px 0; }
+@media (max-width: 640px) {
+  .lifecycle-steps { flex-direction: column; }
+  .lifecycle-steps .step { flex-direction: row; align-items: flex-start; text-align: left; padding: 0 0 20px 0; }
+  .lifecycle-steps .step:not(:last-child)::after { top: 36px; left: 16px; width: 4px; height: auto; bottom: 0; }
+  .step-body { margin: 6px 0 0 12px; }
+  .lifecycle-moves .move-forward { margin-left: 0; }
+}
 """
 
 let stateLabel (t: Translations) (state: ScoringState) =
@@ -76,13 +101,39 @@ let stateLabel (t: Translations) (state: ScoringState) =
     | Closed -> t.StateClosed
     | Presented -> t.StatePresented
 
+let private stepHelp (t: Translations) (state: ScoringState) =
+    match state with
+    | Setup -> t.StepSetupHelp
+    | Scoring -> t.StepScoringHelp
+    | Closed -> t.StepClosedHelp
+    | Presented -> t.StepPresentedHelp
+
+let private commandValue (command: StateCommand) =
+    match command with
+    | Open -> "open"
+    | Finish -> "finish"
+    | Reopen -> "reopen"
+    | Present -> "present"
+    | Unpresent -> "unpresent"
+
+let private commandLabel (t: Translations) (command: StateCommand) =
+    match command with
+    | Open -> t.OpenScoring
+    | Finish -> t.FinishScoring
+    | Reopen -> t.ReopenScoring
+    | Present -> t.MarkAsPresented
+    | Unpresent -> t.BackToClosed
+
+/// The (beer, taster) pairs that have a score value.
+let private scoredPairs (scores: Score list) =
+    scores
+    |> List.filter (fun s -> s.ScoreValue.IsSome)
+    |> List.map (fun s -> s.BeerId, s.TasterName)
+    |> Set.ofList
+
 /// Number of (beer, taster) pairs without a score value.
 let missingCount (beers: Beer list) (tasters: Taster list) (scores: Score list) =
-    let scored =
-        scores
-        |> List.filter (fun s -> s.ScoreValue.IsSome)
-        |> List.map (fun s -> s.BeerId, s.TasterName)
-        |> Set.ofList
+    let scored = scoredPairs scores
 
     [
         for beer in beers do
@@ -92,19 +143,156 @@ let missingCount (beers: Beer list) (tasters: Taster list) (scores: Score list) 
     ]
     |> List.length
 
-let private stateForm (guid: string) (antiforgery: unit -> HtmlElement) (command: string) (label: string) =
-    form (method = "post", action = $"/{guid}/admin/state") {
+/// Number of tasters who have a score value for every beer.
+let completeTasters (beers: Beer list) (tasters: Taster list) (scores: Score list) =
+    let scored = scoredPairs scores
+
+    tasters
+    |> List.filter (fun taster ->
+        beers
+        |> List.forall (fun beer -> scored.Contains(beer.Id, taster.Name)))
+    |> List.length
+
+/// A back or forward move along the lifecycle: a POST of the state command.
+let private moveForm (guid: string) (antiforgery: unit -> HtmlElement) (t: Translations) (forward: bool) command =
+    form (method = "post", action = $"/{guid}/admin/state", class' = (if forward then "move-forward" else "move-back")) {
         antiforgery ()
-        input (type' = "hidden", name = "command", value = command)
-        button (type' = "submit") { label }
+        input (type' = "hidden", name = "command", value = commandValue command)
+
+        button (type' = "submit") {
+            if forward then
+                Fragment() {
+                    commandLabel t command
+                    span().attr("aria-hidden", "true") { " →" }
+                }
+            else
+                Fragment() {
+                    span().attr("aria-hidden", "true") { "← " }
+                    commandLabel t command
+                }
+        }
     }
 
+/// The four states in order: done, current and upcoming steps.
+let private stepper (t: Translations) (state: ScoringState) : HtmlElement =
+    let current = ScoringState.all |> List.findIndex ((=) state)
+
+    ol (class' = "lifecycle-steps") {
+        for index, step in List.indexed ScoringState.all do
+            let status, marker, statusText =
+                if index < current then
+                    "done", "✓", t.StepDone
+                elif index = current then
+                    "current", string (index + 1), t.StepCurrent
+                else
+                    "upcoming", string (index + 1), t.StepUpcoming
+
+            let item = li (class' = $"step {status}")
+
+            let item =
+                if index = current then
+                    item.attr ("aria-current", "step")
+                else
+                    item
+
+            item {
+                span(class' = "step-marker").attr("aria-hidden", "true") { marker }
+
+                span (class' = "step-body") {
+                    strong () { stateLabel t step }
+                    span (class' = "visually-hidden") { $" ({statusText})" }
+                    span (class' = "step-help") { stepHelp t step }
+                }
+            }
+    }
+
+/// "What now?": what the admin does in the current state, with figures and links.
+let private nowPanel (t: Translations) (model: AdminModel) : HtmlElement =
+    let guid = model.BeerTaste.BeerTasteGuid
+    let beers = model.Beers
+    let tasters = model.Tasters
+    let total = beers.Length * tasters.Length
+    let missing = missingCount beers tasters model.Scores
+
+    section (class' = "lifecycle-now") {
+        h3 () { t.NowHeading }
+
+        match model.BeerTaste.ScoringState with
+        | Setup ->
+            Fragment() {
+                p () { t.NowSetup }
+
+                ul () {
+                    li () { a (href = $"/{guid}/beers") { t.BeerCount beers.Length } }
+                    li () { a (href = $"/{guid}/tasters") { t.TasterCount tasters.Length } }
+
+                    match OpenScoring.missingRequirements beers.Length tasters.Length with
+                    | [] -> li () { $"✓ {t.ReadyToOpen}" }
+                    | missingRequirements ->
+                        for requirement in missingRequirements do
+                            li (class' = "open-requirement") {
+                                match requirement with
+                                | NeedsTwoBeers -> t.MissingBeers
+                                | NeedsTwoTasters -> t.MissingTasters
+                            }
+
+                    li () { a (href = "#signup") { t.ShowSignupQr } }
+                }
+            }
+        | Scoring ->
+            Fragment() {
+                p () { t.NowScoring }
+
+                ul () {
+                    li () { a (href = "#scores") { t.ScoresGiven (total - missing) total } }
+                    li () { t.TastersComplete (completeTasters beers tasters model.Scores) tasters.Length }
+                    li () { a (href = $"/{guid}/tasters") { t.HandOutLinks } }
+                }
+            }
+        | Closed ->
+            Fragment() {
+                p () { t.NowClosed }
+
+                ul () {
+                    li () {
+                        a (href = "#scores") {
+                            if missing = 0 then
+                                t.AllScoresIn
+                            else
+                                t.MissingScores missing
+                        }
+                    }
+
+                    li () { a (href = $"/{guid}/results") { t.CheckResults } }
+                    li () { a (href = "#results-email") { t.SendTestEmailLink } }
+                }
+            }
+        | Presented ->
+            Fragment() {
+                p () { t.NowPresented }
+
+                ul () {
+                    li () { a (href = $"/{guid}/results") { t.OpenResults } }
+
+                    li () {
+                        a (href = "#results-email") {
+                            match model.BeerTaste.ResultsSent with
+                            | Some(sentAt, count) -> t.ResultsSentInfo (formatTime sentAt) count
+                            | None -> t.ResultsNotSentYet
+                        }
+                    }
+                }
+            }
+    }
+
+/// The lifecycle as a stepper with back and forward moves, and the "What now?" panel.
 let private lifecycle (t: Translations) (antiforgery: unit -> HtmlElement) (model: AdminModel) : HtmlElement =
     let guid = model.BeerTaste.BeerTasteGuid
+    let state = model.BeerTaste.ScoringState
 
-    section () {
-        h2 () { t.ScoringStateLabel }
-        p (class' = "admin-state") { strong () { stateLabel t model.BeerTaste.ScoringState } }
+    section(class' = "lifecycle").attr("aria-labelledby", "lifecycle-heading") {
+        h2 (id = "lifecycle-heading") { t.LifecycleHeading }
+        stepper t state
 
         match model.Confirm with
         | Some(FinishMissing missing) ->
@@ -121,35 +309,17 @@ let private lifecycle (t: Translations) (antiforgery: unit -> HtmlElement) (mode
                 }
             }
         | _ ->
-            Fragment() {
-                // In Setup: what is still missing before scoring can open (the server refuses to open anyway).
-                match model.BeerTaste.ScoringState with
-                | Setup ->
-                    match OpenScoring.missingRequirements model.Beers.Length model.Tasters.Length with
-                    | [] -> ()
-                    | missing ->
-                        ul (class' = "open-requirements") {
-                            for requirement in missing do
-                                li () {
-                                    match requirement with
-                                    | NeedsTwoBeers -> t.MissingBeers
-                                    | NeedsTwoTasters -> t.MissingTasters
-                                }
-                        }
-                | _ -> ()
+            div (class' = "lifecycle-moves") {
+                match ScoringState.backward state with
+                | Some command -> moveForm guid antiforgery t false command
+                | None -> ()
 
-                div (class' = "admin-actions") {
-                    match model.BeerTaste.ScoringState with
-                    | Setup -> stateForm guid antiforgery "open" t.OpenScoring
-                    | Scoring -> stateForm guid antiforgery "finish" t.FinishScoring
-                    | Closed ->
-                        Fragment() {
-                            stateForm guid antiforgery "reopen" t.ReopenScoring
-                            stateForm guid antiforgery "present" t.MarkAsPresented
-                        }
-                    | Presented -> stateForm guid antiforgery "unpresent" t.BackToClosed
-                }
+                match ScoringState.forward state with
+                | Some command -> moveForm guid antiforgery t true command
+                | None -> ()
             }
+
+        nowPanel t model
     }
 
 let private matrix (t: Translations) (antiforgery: unit -> HtmlElement) (model: AdminModel) : HtmlElement =
@@ -171,7 +341,7 @@ let private matrix (t: Translations) (antiforgery: unit -> HtmlElement) (model: 
         |> List.filter (fun b -> (valueOf b taster).IsSome)
         |> List.length
 
-    section () {
+    section (id = "scores") {
         h2 () { t.Scores }
 
         table (class' = "admin-matrix") {
@@ -345,9 +515,12 @@ let view (language: Language) (page: PageContext) (antiforgery: unit -> HtmlElem
         }
 
         lifecycle t antiforgery model
-        resultsEmail t antiforgery model
-        matrix t antiforgery model
         signup t model
+        resultsEmail t antiforgery model
+
+        // No score rows exist before scoring opens (Scores.ensureMatrix), so the matrix starts in Scoring.
+        if beerTaste.ScoringState <> Setup then
+            matrix t antiforgery model
         script (src = "/js/copy.js") { () }
         script (src = "/js/admin.js") { () }
     ]
